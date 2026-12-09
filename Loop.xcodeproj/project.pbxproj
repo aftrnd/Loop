@@ -26,7 +26,6 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
-				README.md,
 			);
 			target = A68674A92E7B488D00D7A119 /* Loop */;
 		};
