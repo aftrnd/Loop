@@ -3,9 +3,8 @@ import Foundation
 /// Orders the Home feed's newest posts for one visit, so each open leads with what you haven't seen yet rather than
 /// the same posts in time order. Pure: the same posts, seen set and seed always give the same order.
 ///
-/// A post's score multiplies:
-/// - 10 if you haven't seen it (your own posts count as seen), so new posts come first: an unseen post a day old still
-///   outranks a seen one posted a minute ago, unless engagement or follows lift the seen one
+/// Posts come in two groups: the new ones, which you haven't seen, then the earlier ones, which you have (your own
+/// posts count as seen). Home says where the new ones end. Within each group a post's score multiplies:
 /// - its recency, halving every 8 hours
 /// - its engagement, 1 + 0.3 ln(1 + likes + 2 replies)
 /// - 1.5 if you follow its author (topics need no lift: Home shows only the ones you follow)
@@ -14,8 +13,8 @@ import Foundation
 /// - a jitter of up to 10% either way, fixed for the session, so posts that score alike don't always come in the
 ///   same order
 ///
-/// Then posts are placed best first, each account's next post counting 0.7 times the one before, and never two from
-/// the same account in a row while another is left. Seen posts sink but are never dropped.
+/// Then each group is placed best first, each account's next post counting 0.7 times the one before, and never two
+/// from the same account in a row while another is left. Seen posts sink below the new ones but are never dropped.
 nonisolated enum FeedRanker {
     /// A post as the ranker sees it
     nonisolated struct Candidate: Sendable {
@@ -39,7 +38,6 @@ nonisolated enum FeedRanker {
         let seed: UInt64
     }
 
-    static let unseenWeight = 10.0
     static let halfLifeHours = 8.0
     static let engagementWeight = 0.3
     static let followedWeight = 1.5
@@ -48,8 +46,27 @@ nonisolated enum FeedRanker {
     static let repeatDecay = 0.7
     static let jitter = 0.1
 
-    /// The candidates' ids, best first.
-    static func rank(_ candidates: [Candidate], context: Context) -> [String] {
+    /// A visit's order: the new posts, then the earlier ones, each best first
+    nonisolated struct Ranking: Sendable, Equatable {
+        let new: [String]
+        let earlier: [String]
+    }
+
+    /// The candidates' ids, new posts first, each group best first.
+    static func rank(_ candidates: [Candidate], context: Context) -> Ranking {
+        Ranking(
+            new: place(candidates.filter { isNew($0, context: context) }, context: context),
+            earlier: place(candidates.filter { !isNew($0, context: context) }, context: context)
+        )
+    }
+
+    /// Whether you haven't seen a post yet. Your own posts count as seen
+    static func isNew(_ candidate: Candidate, context: Context) -> Bool {
+        !context.seenIds.contains(candidate.id) && candidate.authorId != context.currentUserId
+    }
+
+    /// The candidates' ids, best first, spread out by account.
+    private static func place(_ candidates: [Candidate], context: Context) -> [String] {
         var remaining = candidates.map { (candidate: $0, score: score($0, context: context)) }
         var placedFromSource: [String: Int] = [:]
         var lastSource: String?
@@ -83,7 +100,6 @@ nonisolated enum FeedRanker {
     }
 
     static func score(_ candidate: Candidate, context: Context) -> Double {
-        let isSeen = context.seenIds.contains(candidate.id) || candidate.authorId == context.currentUserId
         let ageHours = max(context.now.timeIntervalSince(candidate.createdAt), 0) / 3600
         let recency = pow(0.5, ageHours / halfLifeHours)
         let engagement = 1 + engagementWeight * log(1 + Double(candidate.likeCount + 2 * candidate.replyCount))
@@ -94,7 +110,7 @@ nonisolated enum FeedRanker {
         let unit = unitInterval(for: candidate.id, seed: context.seed)
         let jitterFactor = 1 + jitter * (2 * unit - 1)
 
-        return (isSeen ? 1 : unseenWeight) * recency * engagement * affinity * significance * jitterFactor
+        return recency * engagement * affinity * significance * jitterFactor
     }
 
     /// The account a post comes from, for spreading them out: its topic, or its author

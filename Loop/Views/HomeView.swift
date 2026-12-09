@@ -129,10 +129,16 @@ struct HomeView: View {
     private var postsSection: some View {
         let firstLoopId = viewModel.loops.first?.id
         let lastLoopId = viewModel.loops.last?.id
+        let caughtUp = viewModel.caughtUpPlacement
+        
+        if caughtUp == .top {
+            caughtUpAtTop
+        }
         
         ForEach(viewModel.loops) { loop in
             let replies = viewModel.replyPreviews[loop.id]
-            let isFirst = loop.id == firstLoopId
+            // The first post starts the list unless the caught-up line comes before it
+            let isFirst = loop.id == firstLoopId && caughtUp != .top
             let isLast = loop.id == lastLoopId
             
             // The divider sits a part spacing below where the post visibly ends, and the next avatar as far below it
@@ -187,6 +193,12 @@ struct HomeView: View {
                 if !isLast {
                     PostDivider()
                 }
+                
+                // The last new post: what you've seen before follows, under its own divider
+                if caughtUp == .after(loop.id) {
+                    CaughtUpMarker(isAtTop: false)
+                    PostDivider()
+                }
             }
             // Like bursts fly out of the post and land on its divider
             .likeBurstLayer()
@@ -218,6 +230,21 @@ struct HomeView: View {
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         }
+    }
+    
+    /// Nothing is new this visit: the line leads the feed, its capitals where the first post's avatar would start.
+    private var caughtUpAtTop: some View {
+        BaselineSpacedVStack(spacing: CardLayoutConstants.topPadding) {
+            Color.clear
+                .frame(height: 0)
+            BaselineSpacedVStack(spacing: CardLayoutConstants.partSpacing) {
+                CaughtUpMarker(isAtTop: true)
+                PostDivider()
+            }
+        }
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10))
     }
     
     private func showThread(_ loop: Loop) {
@@ -278,6 +305,55 @@ struct HomeView: View {
         }
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
+    }
+}
+
+// MARK: - Caught Up
+
+/// Where the posts new since your last visit end and the ones you've seen begin, set as a post header's name and
+/// handle, centered: a check where a verified badge sits before a name, then a line under it. The check draws itself
+/// in the first time the line comes into view.
+private struct CaughtUpMarker: View {
+    /// Nothing was new this visit, so the line leads the feed
+    let isAtTop: Bool
+
+    @State private var isCheckDrawn = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        let capHeight = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: traits).capHeight
+        // The header's 4pt between the name's line and the handle's
+        VStack(spacing: 4) {
+            // On the title's baseline, so the line's capitals are where it visibly starts
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Image(systemName: "checkmark.circle.fill")
+                    // The badge's size before a name
+                    .font(.system(size: 14))
+                    // Drawn off until it comes into view, then drawn on; with Reduce Motion it is simply there
+                    .symbolEffect(.drawOff, isActive: !isCheckDrawn && !reduceMotion)
+                    // Centered on the title's capitals, as the AI mark is on its line
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capHeight / 2 }
+
+                Text("You're all caught up")
+                    .font(.headline)
+                    .fontWeight(.semibold)
+            }
+
+            Text(isAtTop ? "Nothing new since your last visit" : "Earlier loops are below")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity)
+        .visibleTopAtCapHeight(of: .headline)
+        .accessibilityElement(children: .combine)
+        .onScrollVisibilityChange(threshold: 0.5) { isVisible in
+            if isVisible {
+                isCheckDrawn = true
+            }
+        }
     }
 }
 

@@ -14,6 +14,23 @@ final class HomeFeedViewModel {
     private(set) var hasMoreContent = true
     /// Changes when the feed ranks again for a new visit after the app was away, which starts the list back at the top
     private(set) var visitID = UUID()
+    /// The posts that were new when the feed was ranked for this visit, and your own posted since. They lead the feed,
+    /// and stay new for the visit even once you've seen them, so the line under them doesn't move as you read
+    private(set) var newPostIds: Set<String> = []
+
+    /// Where Home says you're caught up
+    enum CaughtUpPlacement: Equatable {
+        /// Nothing was new this visit
+        case top
+        /// After the last new post, the one with this id
+        case after(String)
+    }
+
+    /// Where the new posts end, once an earlier one shows below them. Nil while every post showing is new.
+    var caughtUpPlacement: CaughtUpPlacement? {
+        guard let index = loops.firstIndex(where: { !newPostIds.contains($0.id) }) else { return nil }
+        return index == 0 ? .top : .after(loops[index - 1].id)
+    }
 
     // Reply previews for each loop
     private(set) var replyPreviews: [String: [Loop]] = [:] // loopId -> reply previews
@@ -213,7 +230,9 @@ final class HomeFeedViewModel {
             )
         }
         let windowById = Dictionary(window.map { ($0.id, $0) }) { first, _ in first }
-        let ranked = FeedRanker.rank(candidates, context: context).compactMap { windowById[$0] }
+        let ranking = FeedRanker.rank(candidates, context: context)
+        let ranked = (ranking.new + ranking.earlier).compactMap { windowById[$0] }
+        let newIds = Set(ranking.new)
 
         // Disable animations to prevent flickering during state updates
         var transaction = Transaction()
@@ -222,6 +241,9 @@ final class HomeFeedViewModel {
             applyPreviewUpdates(previewUpdates, from: window)
             if ranked != loops {
                 loops = ranked
+            }
+            if newIds != newPostIds {
+                newPostIds = newIds
             }
             if resettingScroll {
                 visitID = UUID()
@@ -269,6 +291,10 @@ final class HomeFeedViewModel {
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             applyPreviewUpdates(previewUpdates, from: window)
+            // Your own new posts show above the line, with the rest of what's new
+            if !ownNewPosts.isEmpty {
+                newPostIds.formUnion(ownNewPosts.map(\.id))
+            }
             if updated != loops {
                 loops = updated
             }
