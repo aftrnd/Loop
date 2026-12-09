@@ -1,0 +1,86 @@
+name: CI
+
+# Builds the app for the iOS Simulator and checks the Cloud Functions on
+# every push to main and every pull request. A docs-only change builds
+# nothing.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+    # ready_for_review: a draft is skipped below and built once it's ready.
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**.md']
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: App (iOS Simulator)
+    if: github.event_name == 'push' || !github.event.pull_request.draft
+    # loop-icon.icon needs Xcode 27's actool. `xcode-27` is GitHub's Xcode 27
+    # image: https://github.com/actions/runner-images/issues/14404
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Select newest release Xcode
+        # The image can carry a beta under a plain-version name, so names
+        # can't tell. LicenseInfo.plist can: its licenseType contains "beta"
+        # for a beta and is "GM" for a release.
+        run: |
+          XCODE="$(for app in /Applications/Xcode*.app; do
+            defaults read "$app/Contents/Resources/LicenseInfo.plist" licenseType 2>/dev/null | grep -qi beta && continue
+            version="$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null)" || continue
+            echo "$version $app"
+          done | sort -V | tail -1 | cut -d' ' -f2-)"
+          [ -n "$XCODE" ] || { echo "::error::No release Xcode in /Applications"; ls -ld /Applications/Xcode*; exit 1; }
+          echo "Selected $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Version
+        run: bash Scripts/check-version.sh
+
+      - name: Metal toolchain
+        # GlassRod.metal needs Xcode's Metal toolchain, a separate download
+        # since Xcode 26.
+        run: xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent metaltoolchain
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Loop.xcodeproj -scheme Loop -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            | tee "$RUNNER_TEMP/build.log" | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/build.log" || { tail -80 "$RUNNER_TEMP/build.log"; exit 1; }
+
+  functions:
+    name: Cloud Functions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: functions
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Syntax
+        run: for f in index.js topics.js scripts/*.js; do node --check "$f"; done
