@@ -18,18 +18,11 @@ final class HomeFeedViewModel {
     /// and stay new for the visit even once you've seen them, so the line under them doesn't move as you read
     private(set) var newPostIds: Set<String> = []
 
-    /// Where Home says you're caught up
-    enum CaughtUpPlacement: Equatable {
-        /// Nothing was new this visit
-        case top
-        /// After the last new post, the one with this id
-        case after(String)
-    }
-
-    /// Where the new posts end, once an earlier one shows below them. Nil while every post showing is new.
-    var caughtUpPlacement: CaughtUpPlacement? {
-        guard let index = loops.firstIndex(where: { !newPostIds.contains($0.id) }) else { return nil }
-        return index == 0 ? .top : .after(loops[index - 1].id)
+    /// The last new post, once an earlier one shows below it: Home says you're caught up there. Nil when nothing was
+    /// new this visit, and while every post showing is.
+    var lastNewPostId: String? {
+        guard let index = loops.firstIndex(where: { !newPostIds.contains($0.id) }), index > 0 else { return nil }
+        return loops[index - 1].id
     }
 
     // Reply previews for each loop
