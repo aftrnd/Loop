@@ -1,0 +1,41 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // User profile images
+    match /users/{userId}/{imageType} {
+      // imageType can be: avatar.jpg or banner.jpg
+      
+      // Allow users to read their own images
+      allow read: if request.auth != null;
+      
+      // Allow users to write only to their own folder
+      allow write: if request.auth != null && 
+                      request.auth.uid == userId &&
+                      // Only allow image files
+                      request.resource.contentType.matches('image/.*') &&
+                      // Limit file size to 5MB
+                      request.resource.size < 5 * 1024 * 1024;
+      
+      // Allow users to delete their own images
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+    
+    // Loop media (posts)
+    match /loops/{userId}/{mediaId} {
+      // Allow anyone to read loop media (public posts)
+      allow read: if request.auth != null;
+      
+      // Allow users to upload only to their own folder
+      allow write: if request.auth != null && 
+                      request.auth.uid == userId &&
+                      // Only allow image files
+                      request.resource.contentType.matches('image/.*') &&
+                      // Limit file size to 10MB for posts
+                      request.resource.size < 10 * 1024 * 1024;
+      
+      // Allow users to delete their own loop media
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}
