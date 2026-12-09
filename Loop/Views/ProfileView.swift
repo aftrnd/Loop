@@ -792,9 +792,14 @@ enum ProfileGeometry {
 /// 1024px (an 824px tile): white at the top edge fading into the fill over 1.2% of the side, half as bright and half
 /// as deep at the bottom.
 struct ProfileAvatarRim: View {
+    /// The avatar's side
+    var side: CGFloat = ProfileGeometry.avatarSize
+    
     /// How far the top highlight reaches in, 1.2% of the side: the inner half of a stroke this wide, softened by a
     /// third of it, stays white at the edge and is gone by this depth
-    private static let depth = ProfileGeometry.avatarSize * 0.012
+    private var depth: CGFloat {
+        side * 0.012
+    }
     
     var body: some View {
         // The corners stay lit down to where they meet the sides
@@ -812,9 +817,9 @@ struct ProfileAvatarRim: View {
                     startPoint: .top,
                     endPoint: .bottom
                 ),
-                lineWidth: Self.depth
+                lineWidth: depth
             )
-            .blur(radius: Self.depth / 3)
+            .blur(radius: depth / 3)
             .clipShape(AvatarShape())
             .allowsHitTesting(false)
     }

@@ -1,13 +1,11 @@
 import SwiftUI
 
-/// A topic account's avatar: the avatar squircle with the topic's symbol, or a person account's initials. A team wears
-/// its own colors, swapped in dark mode so its light color is the tile there; every other account is drawn in ink.
-/// Initials rather than a person's photo, since the account is Loop's, not theirs.
+/// A topic account's avatar: the avatar squircle in the topic's own color with its symbol, or a person account's
+/// initials, in its ink, alike in light and dark mode. Lit at the edge like a profile's avatar, so a deep color still
+/// reads on black. Initials rather than a person's photo, since the account is Loop's, not theirs.
 struct TopicAvatar: View {
     let topic: LoopTopic
     let size: CGFloat
-
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let colors = colors
@@ -26,16 +24,19 @@ struct TopicAvatar: View {
                 }
                 .foregroundStyle(colors.symbol)
             }
+            .overlay {
+                ProfileAvatarRim(side: size)
+            }
             .accessibilityElement()
             .accessibilityLabel("Topic account")
     }
 
-    /// The squircle's fill and the symbol's color
+    /// The squircle's fill and the symbol's color: the topic's, or ink if they don't parse
     private var colors: (tile: Color, symbol: Color) {
-        if topic.isTeam, let color = Color(hex: topic.color), let ink = Color(hex: topic.ink) {
-            return colorScheme == .dark ? (ink, color) : (color, ink)
+        guard let color = Color(hex: topic.color), let ink = Color(hex: topic.ink) else {
+            return (.primary, Color(.systemBackground))
         }
-        return (.primary, Color(.systemBackground))
+        return (color, ink)
     }
 }
 

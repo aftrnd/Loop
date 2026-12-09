@@ -519,8 +519,7 @@ private struct TopicPageDots: View {
 // MARK: - Wallpaper
 
 private extension LoopTopic {
-    /// The topic's color on its page: a team's own, exactly, or for a topic drawn in ink, its color darkened to a deep
-    /// shade of its own
+    /// The topic's color on its page: a team's own, exactly, or for any other topic its color darkened to a deep shade
     var pageColor: Color {
         let color = Color(hex: self.color) ?? Color(.systemGray5)
         return isTeam ? color : color.mix(with: .black, by: 0.55)

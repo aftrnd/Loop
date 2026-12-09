@@ -42,12 +42,12 @@ struct LoopTopic: Codable, Hashable {
     let id: String
     /// An SF Symbol name
     let symbol: String
-    /// A team's squircle color and its symbol's, as `#RRGGBB`
+    /// The topic's squircle color and its symbol's, as `#RRGGBB`
     let color: String
     let ink: String
     /// "article" for news topics, whose posts read as a newspaper article; nil for the photo cards
     var layout: String? = nil
-    /// "team" for a team, whose squircle wears its colors; nil for every other topic, drawn in ink
+    /// "team" for a team, whose page wears its exact color; nil for every other topic, whose page darkens it
     var style: String? = nil
     /// A person account's initials, drawn in place of the symbol; nil for topics
     var monogram: String? = nil
