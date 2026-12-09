@@ -11,3 +11,14 @@ DerivedData/
 
 # Firebase CLI logs
 *-debug.log
+
+# Keys, certificates and credentials never live in the repository
+*.p8
+*.p12
+*.pem
+*.cer
+*.mobileprovision
+*serviceAccount*.json
+*-adminsdk-*.json
+.env
+.env.*
