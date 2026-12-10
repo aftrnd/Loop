@@ -49,7 +49,7 @@ struct LoopTopic: Codable, Hashable {
     var layout: String? = nil
     /// "team" for a team, whose page wears its exact color; nil for every other topic, whose page darkens it
     var style: String? = nil
-    /// A person account's initials, drawn in place of the symbol; nil for topics
+    /// Letters drawn in place of the symbol: a team's abbreviation, such as PIT, or a person account's initials
     var monogram: String? = nil
 
     var isArticle: Bool {

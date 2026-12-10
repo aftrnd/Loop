@@ -534,10 +534,17 @@ private struct TopicPageDots: View {
 // MARK: - Photos
 
 private extension LoopTopic {
-    /// The topic's color on its page: a team's own, exactly, or for any other topic its color darkened to a deep shade
+    /// The topic's color on its page, under white type: for any topic but a team, its color darkened to a deep shade.
+    /// A team's is its own, exactly, unless it's too light for the page's smaller type: then, as with the Bengals'
+    /// orange, it darkens only as far as that type needs to read on it (4.5:1).
     var pageColor: Color {
-        let color = Color(hex: self.color) ?? Color(.systemGray5)
-        return isTeam ? color : color.mix(with: .black, by: 0.55)
+        guard let components = SRGBComponents(hex: color) else { return Color(.systemGray5) }
+        guard isTeam else { return Color(components).mix(with: .black, by: 0.55) }
+        var factor = 1.0
+        while factor > 0, components.scaled(by: factor).contrastWithWhite < 4.5 {
+            factor -= 0.01
+        }
+        return Color(components.scaled(by: max(factor, 0)))
     }
 }
 
