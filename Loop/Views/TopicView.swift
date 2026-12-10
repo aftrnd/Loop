@@ -885,8 +885,8 @@ private struct StoryTransition: ViewModifier, Animatable {
         /// in, while the one it covers draws in and blurs the same way; each drifts with the swipe as far as its zoom
         /// leaves room for, so no edge shows
         case photo(size: CGFloat)
-        /// The old fades out before the new fades in, as two texts in one place crossfaded read as neither, each
-        /// blurring as it fades and drifting with the swipe
+        /// Slides with the swipe, fully there for the first half of its way out, then fades and blurs and is gone
+        /// halfway between stories, where the next comes in: two texts in one place crossfaded read as neither
         case text
         /// The next fades in over the one showing
         case color
@@ -909,6 +909,12 @@ private struct StoryTransition: ViewModifier, Animatable {
     /// How far a photo is drawn in at a story's distance
     private static let photoZoom: CGFloat = 1 / 8
 
+    /// 0 up to `start`, 1 from `end`, easing in and out between
+    private static func smoothstep(_ value: Double, from start: Double, to end: Double) -> Double {
+        let t = min(max((value - start) / (end - start), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+
     @ViewBuilder
     func body(content: Content) -> some View {
         let offset = StoryRing.offset(of: index, at: position, count: count)
@@ -920,20 +926,21 @@ private struct StoryTransition: ViewModifier, Animatable {
             let reach = size * Self.photoZoom / 2
             content
                 .scaleEffect(reduceMotion ? 1 : 1 + Self.photoZoom * distance)
-                // Half as far as it drifts, so it reads as the same photo going soft rather than a blot. Opaque, so its
-                // edges stay put under the avatar's rim rather than fading to what's behind
-                .blur(radius: reach * distance / 2, opaque: true)
                 .transformEffect(CGAffineTransform(translationX: reduceMotion ? 0 : reach * offset, y: 0))
+                // After the drift: an opaque blur keeps to the photo's square, so drifted after it the square's edge
+                // showed inside the avatar. Half as far as it drifts, so it reads as the same photo going soft rather
+                // than a blot
+                .blur(radius: reach * distance / 2, opaque: true)
                 .opacity(layer)
                 .zIndex(offset > 0 ? 2 : 1)
         case .text:
-            // Gone halfway, when the next starts to come in
-            let shown = max(0, 1 - 2 * distance)
-            let drift = ProfileGeometry.part * offset
+            let fade = Self.smoothstep(distance, from: 0.25, to: 0.5)
+            // While fully there it slides at most a margin, so its ink never passes the card's edge
+            let slide = ProfileGeometry.margin * 4 * offset
             content
-                .blur(radius: abs(drift) / 2)
-                .transformEffect(CGAffineTransform(translationX: reduceMotion ? 0 : drift, y: 0))
-                .opacity(shown)
+                .blur(radius: ProfileGeometry.margin / 4 * fade)
+                .transformEffect(CGAffineTransform(translationX: reduceMotion ? 0 : slide, y: 0))
+                .opacity(1 - fade)
         case .color:
             content
                 .opacity(layer)
