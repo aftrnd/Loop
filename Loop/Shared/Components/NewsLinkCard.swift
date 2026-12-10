@@ -128,6 +128,13 @@ enum InkFrame {
     static var edge: some View {
         card.strokeBorder(CardLayoutConstants.dividerColor, lineWidth: CardLayoutConstants.dividerHeight)
     }
+
+    /// A hairline just inside a photo's edge, as faint as Meridian's card highlight (15% of the text color) but a
+    /// middle gray, so it vanishes on most photos and shows only where one runs to pitch black, where it would melt
+    /// into the frame, or to pure white
+    static var photoRim: some View {
+        photo.strokeBorder(Color(white: 0.5).opacity(0.3), lineWidth: CardLayoutConstants.dividerHeight)
+    }
 }
 
 extension View {

@@ -17,6 +17,8 @@ struct DiscoverView: View {
     @State private var isSearching = false
     /// What the teams page's search field holds
     @State private var teamQuery = ""
+    /// How wide an icon grid's rows are, which decides how many icons fit in one
+    @State private var iconGridWidth: CGFloat = 0
 
     /// Topics whose follow is saving; their buttons ignore taps until it has
     @State private var savingIds: Set<String> = []
@@ -33,7 +35,11 @@ struct DiscoverView: View {
                 .discoverPage(title: "Discover")
                 .navigationDestination(for: DiscoverTeams.self) { teams in
                     let found = directory.topics.filter { matches($0, teamQuery) }
-                    iconGrid(TopicGroup.divisions(of: teams.league.id, in: found), query: teamQuery)
+                    iconGrid(
+                        TopicGroup.divisions(of: teams.league.id, in: found),
+                        query: teamQuery,
+                        league: teamQuery.isEmpty ? teams.league : nil
+                    )
                         .searchable(
                             text: $teamQuery,
                             placement: .navigationBarDrawer(displayMode: .automatic),
@@ -161,12 +167,15 @@ struct DiscoverView: View {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: gap) {
                     ForEach(section.entries) { league in
-                        DiscoverLeagueCard(entry: league) {
+                        DiscoverLeagueCard(entry: league, photo: directory.storyPhotos[league.id]) {
                             sheetRouter.showTopic(TopicPage(entry: league))
                         } follow: {
                             followCircle(for: league)
                         }
                         .containerRelativeFrame(.horizontal, count: 5, span: 2, spacing: gap)
+                        .task {
+                            await directory.loadStoryPhoto(for: league)
+                        }
                     }
                 }
                 .scrollTargetLayout()
@@ -198,8 +207,8 @@ struct DiscoverView: View {
         .listRowInsets(EdgeInsets())
     }
 
-    /// Follow on a league's card: a glass circle in the card's corner, tinted the league's ink to follow and plain
-    /// glass once you do, as Follow and Following are on the rows
+    /// Follow on a league's card: a glass circle in the card's corner over its photo, tinted the league's ink to follow
+    /// and plain glass once you do, as Follow and Following are on the rows
     private func followCircle(for entry: TopicEntry) -> some View {
         let isFollowing = isFollowing(entry)
         let tile = Color(hex: entry.topic.color) ?? Color(.systemGray5)
@@ -271,19 +280,34 @@ struct DiscoverView: View {
 
     // MARK: - Icons
 
-    /// Topics as icons under their group's title, four to a row: what a search finds, and a league's teams. Groups
-    /// and rows are spaced as the topic rows are, and the icons span the posts' margins, the first under the title.
-    private func iconGrid(_ groups: [TopicGroup], query: String) -> some View {
-        let columns = 4
+    /// Topics as icons under their group's name: what a search finds, and a league's teams. The device decides the
+    /// grid: as many columns as an avatar and the gap beside it fit across the posts' margins, each icon centered in an
+    /// equal share of the row, and a short row centered under the full ones. A group's name sits centered in a divider,
+    /// two parts below the group above, and its icons a part below it. A league's teams start under the league's card.
+    private func iconGrid(_ groups: [TopicGroup], query: String, league: TopicEntry? = nil) -> some View {
+        let measured = iconGridWidth > 0
+        let columns = measured ? max(1, Int(iconGridWidth / Self.iconCell)) : 4
+        let cell: CGFloat? = measured ? iconGridWidth / CGFloat(columns) : nil
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                if let league {
+                    DiscoverLeagueCard(entry: league, photo: directory.storyPhotos[league.id], photoAspect: 5 / 2) {
+                        sheetRouter.showTopic(TopicPage(entry: league))
+                    } follow: {
+                        followCircle(for: league)
+                    }
+                    .task {
+                        await directory.loadStoryPhoto(for: league)
+                    }
+                }
+
                 ForEach(groups) { group in
                     BaselineSpacedVStack(spacing: CardLayoutConstants.partSpacing) {
-                        if group.id != groups.first?.id {
+                        if group.id != groups.first?.id || league != nil {
                             Color.clear.frame(height: 0)
                         }
                         if let title = group.title {
-                            DiscoverGroupTitle(title: title, isSmall: true)
+                            DiscoverGroupDivider(title: title)
                         }
 
                         let rows = stride(from: 0, to: group.entries.count, by: columns).map {
@@ -291,27 +315,24 @@ struct DiscoverView: View {
                         }
                         ForEach(rows, id: \.[0].id) { row in
                             HStack(alignment: .top, spacing: 0) {
-                                ForEach(0..<columns, id: \.self) { column in
-                                    if column > 0 {
-                                        Spacer(minLength: 0)
+                                ForEach(row) { entry in
+                                    DiscoverIcon(entry: entry, isFollowing: isFollowing(entry)) {
+                                        sheetRouter.showTopic(TopicPage(entry: entry))
                                     }
-                                    if column < row.count {
-                                        DiscoverIcon(entry: row[column], isFollowing: isFollowing(row[column])) {
-                                            sheetRouter.showTopic(TopicPage(entry: row[column]))
-                                        }
-                                    } else {
-                                        // A short row keeps a full row's places
-                                        Color.clear
-                                            .frame(width: CardLayoutConstants.avatarSize, height: 0)
-                                    }
+                                    .frame(width: cell)
                                 }
                             }
-                            .padding(.horizontal, CardLayoutConstants.horizontalPadding)
+                            .frame(maxWidth: .infinity)
                         }
                     }
                 }
             }
-            .padding(.horizontal, CardLayoutConstants.horizontalPadding)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { width in
+                iconGridWidth = width
+            }
+            .padding(.horizontal, CardLayoutConstants.avatarSpacing)
             .padding(.vertical, CardLayoutConstants.topPadding)
         }
         .scrollIndicators(.hidden)
@@ -322,6 +343,9 @@ struct DiscoverView: View {
             }
         }
     }
+
+    /// The least room an icon takes in a row: its avatar and the gap the feed leaves beside one
+    private static let iconCell = CardLayoutConstants.avatarSize + CardLayoutConstants.avatarSpacing
 
     /// The topics a search finds, in Discover's sections, each league's teams after the section by division
     private var searchGroups: [TopicGroup] {
@@ -443,87 +467,113 @@ private extension View {
     }
 }
 
-/// A group's title in line with the topics' avatars: a section's, such as Sports, or smaller over icons, such as AFC
-/// North.
+/// A section's title in line with the topics' avatars, such as Sports.
 private struct DiscoverGroupTitle: View {
     let title: String
-    var isSmall = false
 
     var body: some View {
         Text(title)
-            .font(isSmall ? .subheadline : .title2)
-            .fontWeight(isSmall ? .semibold : .bold)
-            .foregroundStyle(isSmall ? .secondary : .primary)
-            .visibleTopAtCapHeight(of: isSmall ? .subheadline : .title2)
+            .font(.title2)
+            .fontWeight(.bold)
+            .visibleTopAtCapHeight(of: .title2)
             .padding(.horizontal, CardLayoutConstants.horizontalPadding)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
+/// A group's name over its icons, such as AFC North: centered in a divider that runs through its capitals' middle,
+/// half a part from either side of it.
+private struct DiscoverGroupDivider: View {
+    let title: String
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        let capHeight = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits).capHeight
+        HStack(spacing: CardLayoutConstants.partSpacing / 2) {
+            line
+            Text(title)
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+                .alignmentGuide(VerticalAlignment.center) { $0[.firstTextBaseline] - capHeight / 2 }
+            line
+        }
+        .visibleTopAtCapHeight(of: .subheadline)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var line: some View {
+        Rectangle()
+            .fill(CardLayoutConstants.dividerColor)
+            .frame(height: CardLayoutConstants.dividerHeight)
+    }
+}
+
 // MARK: - League Card
 
-/// Follow's glass circle on a league's card: its 16pt label and 7pt of glass around it, measured on the iOS 27.2
-/// simulator
-private let leagueFollowSide: CGFloat = 30
-
-/// A league as a card in its avatar's color, built on its corners: the corners are concentric with Follow's circle,
-/// the symbol is centered on the top left corner's center as Follow is on the top right's, and the name's capitals are
-/// centered on the bottom corners' line, a part below Follow, starting where the symbol does.
+/// A league as a card built from a news card's rules: the photo of its latest story set in the ink frame, its corners
+/// concentric with the card's and its edge in the frame's faint rim, and the league's name reversed out of the ink
+/// under it, the frame's text inset from the card's leading and bottom edges and a tab's padding under the photo, as a
+/// news card sets its headline. Follow's glass circle sits on the photo's top trailing corner, the frame's width in
+/// from its edges as the photo is from the card's. Until the photo loads, or for a league with none, the league's color
+/// fills its place.
 private struct DiscoverLeagueCard<Follow: View>: View {
     let entry: TopicEntry
+    let photo: URL?
+    /// A news card's photo: 4:3 on the shelf, as a big story's is, and 5:2 across a page, as any other story's is
+    var photoAspect: CGFloat = 4 / 3
     let onOpen: () -> Void
     @ViewBuilder let follow: Follow
 
-    /// An avatar's symbol size
-    private var symbolSize: CGFloat {
-        CardLayoutConstants.avatarSize * 3 / 7
-    }
-
     var body: some View {
-        let inset = CardLayoutConstants.horizontalPadding
-        let radius = inset + leagueFollowSide / 2
-        let capHeight = UIFont.preferredFont(forTextStyle: .subheadline).capHeight
-        let nameMiddle = radius + leagueFollowSide / 2 + CardLayoutConstants.partSpacing + capHeight / 2
-        let ink = SymbolInk.measure(entry.topic.symbol, pointSize: symbolSize, weight: .semibold)
-        let nameLeading = ink.map { radius - ($0.center.x - $0.box.minX) } ?? inset
+        let color = Color(hex: entry.topic.color) ?? Color(.systemGray5)
+        Button(action: onOpen) {
+            BaselineSpacedVStack(spacing: InkFrame.photoRadius) {
+                color
+                    .aspectRatio(photoAspect, contentMode: .fit)
+                    .overlay {
+                        if let photo {
+                            CachedAsyncImage(url: photo, trimsEdges: true, fadeIn: ProfileView.imageFadeIn) { image in
+                                image
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fill)
+                            } placeholder: {
+                                color
+                            }
+                        }
+                    }
+                    .clipShape(InkFrame.photo)
+                    .overlay {
+                        InkFrame.photoRim
+                    }
 
-        ZStack(alignment: .topLeading) {
-            if let ink {
-                Image(uiImage: ink.image)
-                    .renderingMode(.template)
-                    .offset(x: radius - ink.center.x, y: radius - ink.center.y)
-            } else {
-                Image(systemName: entry.topic.symbol)
-                    .font(.system(size: symbolSize, weight: .semibold))
-                    .frame(width: radius * 2, height: radius * 2)
-            }
+                Text(entry.name)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .padding(.horizontal, InkFrame.photoRadius)
+                    .visibleTopAtCapHeight(of: .subheadline)
 
-            Text(entry.name)
-                .font(.subheadline)
-                .fontWeight(.semibold)
-                .lineLimit(1)
-                .padding(.trailing, nameLeading)
-                .alignmentGuide(.leading) { _ in -nameLeading }
-                // Its capitals' middle on the bottom corners' line
-                .alignmentGuide(.top) { $0[.firstTextBaseline] - nameMiddle - capHeight / 2 }
-        }
-        .foregroundStyle(Color(hex: entry.topic.ink) ?? .white)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .frame(height: nameMiddle + radius, alignment: .topLeading)
-        .background {
-            // Behind the card, so Follow on top keeps its own taps
-            Button(action: onOpen) {
+                // The name's baseline a tab's padding above the frame's inner edge
                 Color.clear
+                    .frame(height: 0)
             }
-            .buttonStyle(
-                DiscoverCardButtonStyle(color: Color(hex: entry.topic.color) ?? Color(.systemGray5), radius: radius)
-            )
-            .accessibilityLabel("Open \(entry.name)")
+            .inkFramed()
+            .contentShape(InkFrame.card)
         }
+        .buttonStyle(DiscoverCardButtonStyle())
         .overlay(alignment: .topTrailing) {
             follow
-                .padding(inset)
+                .padding(InkFrame.width * 2)
         }
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -560,6 +610,8 @@ private struct DiscoverIcon: View {
                     .visibleTopAtCapHeight(of: .caption1)
                     .frame(width: side)
             }
+            // As wide as the avatar, so a row's share of the width centers it
+            .frame(width: side)
         }
         .buttonStyle(PressableButtonStyle(pressedScale: 0.94))
         .accessibilityLabel(entry.name)
@@ -730,20 +782,15 @@ private struct TopicTileSquare: View {
 
 // MARK: - Button Styles
 
-/// A league's card in its color, darkened while it is held.
+/// A league's card, darkened while it is held. Follow sits over the card rather than in it, so it stays as it is.
 private struct DiscoverCardButtonStyle: ButtonStyle {
-    let color: Color
-    let radius: CGFloat
-
     func makeBody(configuration: Configuration) -> some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .fill(color)
+        configuration.label
             .overlay {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                InkFrame.card
                     .fill(.black.opacity(configuration.isPressed ? 0.15 : 0))
             }
             .animation(.easeOut(duration: configuration.isPressed ? 0.1 : 0.3), value: configuration.isPressed)
-            .contentShape(Rectangle())
     }
 }
 

@@ -37,12 +37,18 @@ final class TopicDirectory {
     private(set) var followsState: FollowsState = .unread
     /// The topics you follow, or nil when you haven't chosen or they couldn't be read
     private(set) var followedIds: Set<String>?
+    /// The photo of each topic's latest story that has one, by id, read as Discover shows the topic
+    private(set) var storyPhotos: [String: URL] = [:]
 
     private let logger = Logger(subsystem: "com.nejack.Loop", category: "TopicDirectory")
     /// The account the follows were read for
     @ObservationIgnored private var userId: String?
     @ObservationIgnored private var directoryTask: Task<Void, Never>?
     @ObservationIgnored private var followsTask: Task<Void, Never>?
+    /// The topics whose story photo has been read, or is being read, this session
+    @ObservationIgnored private var storyPhotoReads: Set<String> = []
+    /// How many of a topic's latest posts are searched for a photo
+    private static let storyPhotoSearch = 6
 
     private init() {}
 
@@ -154,6 +160,25 @@ final class TopicDirectory {
         userId = currentUserId
         followedIds = nil
         followsState = .unread
+    }
+
+    /// Reads the photo of a topic's latest story once a session; a failed read is tried again the next time.
+    func loadStoryPhoto(for entry: TopicEntry) async {
+        guard storyPhotoReads.insert(entry.id).inserted else { return }
+        do {
+            let posts = try await FirebaseService.shared.getUserLoops(
+                userId: entry.authorId,
+                limit: Self.storyPhotoSearch
+            )
+            if let url = posts.lazy.compactMap({ $0.link?.imageURL.flatMap(URL.init(string:)) }).first {
+                storyPhotos[entry.id] = url
+            }
+        } catch {
+            storyPhotoReads.remove(entry.id)
+            logger.error(
+                "Story photo read failed for \(entry.id, privacy: .public): \(error.localizedDescription, privacy: .public)"
+            )
+        }
     }
 
     // MARK: - Following
