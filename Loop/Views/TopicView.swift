@@ -194,19 +194,13 @@ struct TopicView: View {
     private var header: some View {
         let photos = photos
         return TopicHeaderLayout(page: page, feed: feedViewModel, position: storyPosition, step: step) {
-            Group {
-                if photos.isEmpty {
-                    // Until the topic's posts load with a photo, from Discover, its own tile
-                    TopicAvatar(topic: page.topic, size: ProfileGeometry.avatarSize)
-                } else {
-                    TopicStoryPhotos(page: page, photos: photos, position: storyPosition)
-                        .clipShape(AvatarShape())
-                        .overlay {
-                            ProfileAvatarRim()
-                        }
-                }
+            if photos.isEmpty {
+                // Until the topic's posts load with a photo, from Discover, its own tile
+                TopicAvatar(topic: page.topic, size: ProfileGeometry.avatarSize)
+                    .modifier(ProfileAvatarShadow())
+            } else {
+                TopicStoryAvatar(page: page, photos: photos, position: storyPosition)
             }
-            .modifier(ProfileAvatarShadow())
         } follow: {
             followButton
                 .modifier(SheetExpansionHeight(
@@ -713,6 +707,39 @@ private nonisolated struct TopicPhoto: Hashable, Sendable {
             }
             .prefix(limit)
             .map { $0 }
+    }
+}
+
+/// The story photos in the avatar's place with the topic's own tile on their corner, set in clear Liquid Glass, so the
+/// page still shows whose it is. The glass is as wide as the photo's corner is round, filling the square that corner
+/// rounds away, and bends the photo and the backdrop under it. The tile sits an eighth of the glass in from each side,
+/// their corners concentric.
+private struct TopicStoryAvatar: View {
+    let page: TopicPage
+    let photos: [TopicPhoto]
+    /// Where the card is among the stories
+    let position: Double
+
+    var body: some View {
+        let glass = ProfileGeometry.avatarSize * AvatarShape.cornerRatio
+        let inset = glass / 8
+        let tile = glass - inset * 2
+        TopicStoryPhotos(page: page, photos: photos, position: position)
+            .clipShape(AvatarShape())
+            .overlay {
+                ProfileAvatarRim()
+            }
+            .modifier(ProfileAvatarShadow())
+            .overlay(alignment: .bottomTrailing) {
+                // The name beside it says whose page it is
+                TopicAvatar(topic: page.topic, size: tile)
+                    .padding(inset)
+                    .glassEffect(
+                        .clear,
+                        in: RoundedRectangle(cornerRadius: tile * AvatarShape.cornerRatio + inset, style: .continuous)
+                    )
+                    .accessibilityHidden(true)
+            }
     }
 }
 
