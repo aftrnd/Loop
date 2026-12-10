@@ -64,13 +64,13 @@ struct PostActions: View {
         HStack(alignment: .center, spacing: 0) {
             // Like button
             likeButton
-                .padding(.trailing, space(after: "heart", count: likeCount, before: symbol(after: .like)))
+                .padding(.trailing, space(after: "heart", before: symbol(after: .like)))
                 .contentShape(Rectangle())
 
             // Comment button
             if let onComment = onComment {
                 commentButton(action: onComment)
-                    .padding(.trailing, space(after: commentSymbol, count: commentCount, before: symbol(after: .comment)))
+                    .padding(.trailing, space(after: commentSymbol, before: symbol(after: .comment)))
                     .contentShape(Rectangle())
             }
 
@@ -81,7 +81,19 @@ struct PostActions: View {
             }
 
             Spacer()
-            
+
+            // What the post has gathered, across from its buttons as the header's time is across from the name, so
+            // a count never moves a button
+            if !tally.isEmpty {
+                Text(tally)
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .padding(.trailing, onDelete == nil ? 0 : spaceBeforeMenu)
+            }
+
             // Menu (delete)
             if let onDelete = onDelete {
                 menuButton(onDelete: onDelete)
@@ -107,17 +119,7 @@ struct PostActions: View {
         Button {
             like()
         } label: {
-            HStack(spacing: 4) {
-                LikeHeart(isLiked: tappedLike ?? isLiked, pop: pop, isGentle: reduceMotion, bursts: bursts)
-
-                if likeCount > 0 {
-                    Text(Self.countLabel(likeCount))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .monospacedDigit()
-                        .contentTransition(.numericText(value: Double(likeCount)))
-                }
-            }
+            LikeHeart(isLiked: tappedLike ?? isLiked, pop: pop, isGentle: reduceMotion, bursts: bursts)
         }
         .buttonStyle(LikeButtonStyle())
         .onChange(of: isLiked) {
@@ -133,19 +135,9 @@ struct PostActions: View {
             
             action()
         }) {
-            HStack(spacing: 4) {
-                Image(systemName: commentSymbol)
-                    .font(.system(size: CardLayoutConstants.actionButtonIconSize, weight: .medium))
-                    .foregroundColor(.secondary)
-                
-                if commentCount > 0 {
-                    Text(Self.countLabel(commentCount))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .monospacedDigit()
-                        .contentTransition(.numericText(value: Double(commentCount)))
-                }
-            }
+            Image(systemName: commentSymbol)
+                .font(.system(size: CardLayoutConstants.actionButtonIconSize, weight: .medium))
+                .foregroundColor(.secondary)
         }
         .buttonStyle(.pressable)
     }
@@ -193,8 +185,20 @@ struct PostActions: View {
         isReplyPreview ? "arrowshape.turn.up.left" : "bubble.left"
     }
 
-    private static func countLabel(_ count: Int) -> String {
-        count > 99 ? "99+" : "\(count)"
+    /// The post's likes and replies in words, long numbers shortened the system's way: "1.2K likes · 34 replies"
+    private var tally: String {
+        var parts: [String] = []
+        if likeCount > 0 {
+            parts.append("\(Self.compact(likeCount)) \(likeCount == 1 ? "like" : "likes")")
+        }
+        if commentCount > 0 {
+            parts.append("\(Self.compact(commentCount)) \(commentCount == 1 ? "reply" : "replies")")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private static func compact(_ count: Int) -> String {
+        count.formatted(.number.notation(.compactName))
     }
 
     /// The symbol of the button after `action`'s, if there is one
@@ -205,26 +209,19 @@ struct PostActions: View {
         }
     }
 
-    /// The space after a button, so the next button's symbol visibly starts the feed's part spacing after this one
-    /// visibly ends: after its symbol's ink, or its count's when it shows one. A count that rolls over can move the
-    /// next button a point or two, along with the roll.
-    private func space(after symbol: String, count: Int, before next: String?) -> CGFloat {
+    /// The space after a button, so the next button's symbol visibly starts the feed's part spacing after this one's
+    /// visibly ends. The same on every post, whatever its counts
+    private func space(after symbol: String, before next: String?) -> CGFloat {
         guard let next else { return 0 }
-        let end = count > 0
-            ? countFont.trailingSideBearing(of: Self.countLabel(count))
-            : Self.bearings(of: symbol).trailing
-        return CardLayoutConstants.partSpacing - end - Self.bearings(of: next).leading
+        return CardLayoutConstants.partSpacing - Self.bearings(of: symbol).trailing - Self.bearings(of: next).leading
     }
 
-    /// The face the counts are set in: the caption, rounded under the app's root, with its digits all one width
-    private var countFont: UIFont {
+    /// The space between the counts and your own post's menu: the part spacing from the counts' last letter to the
+    /// menu's dots
+    private var spaceBeforeMenu: CGFloat {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
-        let font = UIFont.roundedSystemFont(.caption1, weight: .regular, compatibleWith: traits)
-        let tabular = font.fontDescriptor.addingAttributes([.featureSettings: [[
-            UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
-            UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector
-        ]]])
-        return UIFont(descriptor: tabular, size: font.pointSize)
+        let font = UIFont.roundedSystemFont(.subheadline, weight: .regular, compatibleWith: traits)
+        return CardLayoutConstants.partSpacing - font.trailingSideBearing(of: tally) - Self.bearings(of: "ellipsis").leading
     }
 
     /// How far a symbol's ink sits inside its frame's leading and trailing edges, at the buttons' size and weight
@@ -271,7 +268,7 @@ private extension EnvironmentValues {
     @Entry var isLikePressed = false
 }
 
-/// Hands the press to the heart alone, so the count beside it stays put
+/// Hands the press to the heart, which sinks on its own spring, apart from its pop
 private struct LikeButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
