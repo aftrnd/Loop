@@ -21,6 +21,8 @@ const MODEL = 'claude-haiku-5-5';
 const MAX_AGE_HOURS = 12;
 /** New posts per topic per run, so one busy feed can't fill Home */
 const POSTS_PER_RUN = 2;
+/** A team's, since there are 32 of them for the NFL alone */
+const TEAM_POSTS_PER_RUN = 1;
 /** Big stories, from Claude's 1 to 5 rating, get the large card */
 const LEAD_SIGNIFICANCE = 4;
 const USER_AGENT = 'Mozilla/5.0 (compatible; LoopTopics/1.0; +https://github.com/aftrnd/Loop)';
@@ -36,29 +38,88 @@ const FETCH_TIMEOUT_MS = 10000;
 const BRIEF_STORIES = 6;
 /** The longest brief, past which it is cut after its last whole sentence */
 const BRIEF_MAX_LENGTH = 140;
+/**
+ * The tile of every topic that isn't a team or a league: one graphite, with its symbol in white. Color in Loop belongs
+ * to the teams and leagues, in their official colors; everything else stays quiet (2026-12-09).
+ */
+const GRAPHITE = '#4A4A4F';
 
 /**
- * The accounts, in the order they claim stories: a story both Steelers and NFL could post goes to Steelers.
- * "article" topics read as newspaper articles in the app; the rest show photo cards. A "team" topic's avatar wears its
- * color and ink; every other topic's is drawn in the app's ink. `kind: 'person'` accounts follow a person's work.
+ * The NFL's 32 teams, by division. A team posts from its own site and its SB Nation blog. The league's feeds stay the
+ * NFL account's, so a ProFootballTalk story that names a team still reaches everyone who follows the NFL.
+ *
+ * A team's avatar shows its abbreviation over a symbol for its name or its city, never its logo. Colors are the team's
+ * official ones: the tile is its first color that white type reads on at the size of a page's name (3:1, where the
+ * page darkens it for smaller type), and the letters its next color that stands out on the tile (3:1), else white.
+ */
+const NFL_TEAMS = [
+  // id, name, place, division, abbreviation, SF Symbol, tile, letters, site, SB Nation blog, the blog's name
+  ['bills', 'Bills', 'Buffalo', 'AFC East', 'BUF', 'snowflake', '#00338D', '#FFFFFF', 'BuffaloBills.com', 'buffalorumblings.com', 'Buffalo Rumblings'],
+  ['dolphins', 'Dolphins', 'Miami', 'AFC East', 'MIA', 'water.waves', '#008E97', '#FFFFFF', 'MiamiDolphins.com', 'thephinsider.com', 'The Phinsider'],
+  ['patriots', 'Patriots', 'New England', 'AFC East', 'NE', 'flag.fill', '#002244', '#B0B7BC', 'Patriots.com', 'patspulpit.com', 'Pats Pulpit'],
+  ['jets', 'Jets', 'New York', 'AFC East', 'NYJ', 'airplane', '#125740', '#FFFFFF', 'NewYorkJets.com', 'ganggreennation.com', 'Gang Green Nation'],
+  ['ravens', 'Ravens', 'Baltimore', 'AFC North', 'BAL', 'bird.fill', '#241773', '#9E7C0C', 'BaltimoreRavens.com', 'baltimorebeatdown.com', 'Baltimore Beatdown'],
+  ['bengals', 'Bengals', 'Cincinnati', 'AFC North', 'CIN', 'cat.fill', '#FB4F14', '#000000', 'Bengals.com', 'cincyjungle.com', 'Cincy Jungle'],
+  ['browns', 'Browns', 'Cleveland', 'AFC North', 'CLE', 'dog.fill', '#311D00', '#FF3C00', 'ClevelandBrowns.com', 'dawgsbynature.com', 'Dawgs by Nature'],
+  // One of Loop's first topics, so accounts that never chose what to follow keep it
+  ['steelers', 'Steelers', 'Pittsburgh', 'AFC North', 'PIT', 'hammer.fill', '#101820', '#FFB612', 'Steelers.com', 'behindthesteelcurtain.com', 'Behind the Steel Curtain', {
+    followedByDefault: true,
+    feeds: [{ url: 'https://steelersdepot.com/feed/', source: 'Steelers Depot' }],
+  }],
+  ['texans', 'Texans', 'Houston', 'AFC South', 'HOU', 'star.fill', '#03202F', '#FFFFFF', 'HoustonTexans.com', 'battleredblog.com', 'Battle Red Blog'],
+  ['colts', 'Colts', 'Indianapolis', 'AFC South', 'IND', 'figure.equestrian.sports', '#002C5F', '#A2AAAD', 'Colts.com', 'stampedeblue.com', 'Stampede Blue'],
+  ['jaguars', 'Jaguars', 'Jacksonville', 'AFC South', 'JAX', 'cat.fill', '#101820', '#D7A22A', 'Jaguars.com', 'bigcatcountry.com', 'Big Cat Country'],
+  ['titans', 'Titans', 'Tennessee', 'AFC South', 'TEN', 'flame.fill', '#0C2340', '#4B92DB', 'TennesseeTitans.com', 'musiccitymiracles.com', 'Music City Miracles'],
+  ['broncos', 'Broncos', 'Denver', 'AFC West', 'DEN', 'mountain.2.fill', '#FB4F14', '#002244', 'DenverBroncos.com', 'milehighreport.com', 'Mile High Report'],
+  ['chiefs', 'Chiefs', 'Kansas City', 'AFC West', 'KC', 'crown.fill', '#E31837', '#FFFFFF', 'Chiefs.com', 'arrowheadpride.com', 'Arrowhead Pride'],
+  ['raiders', 'Raiders', 'Las Vegas', 'AFC West', 'LV', 'shield.fill', '#000000', '#A5ACAF', 'Raiders.com', 'silverandblackpride.com', 'Silver and Black Pride'],
+  ['chargers', 'Chargers', 'Los Angeles', 'AFC West', 'LAC', 'battery.100percent.bolt', '#0080C6', '#FFFFFF', 'Chargers.com', 'boltsfromtheblue.com', 'Bolts from the Blue'],
+  ['cowboys', 'Cowboys', 'Dallas', 'NFC East', 'DAL', 'lasso', '#003594', '#869397', 'DallasCowboys.com', 'bloggingtheboys.com', 'Blogging the Boys'],
+  ['giants', 'Giants', 'New York', 'NFC East', 'NYG', 'building.2.fill', '#0B2265', '#A5ACAF', 'Giants.com', 'bigblueview.com', 'Big Blue View'],
+  ['eagles', 'Eagles', 'Philadelphia', 'NFC East', 'PHI', 'bird.fill', '#004C54', '#A5ACAF', 'PhiladelphiaEagles.com', 'bleedinggreennation.com', 'Bleeding Green Nation'],
+  ['commanders', 'Commanders', 'Washington', 'NFC East', 'WAS', 'chevron.up.2', '#5A1414', '#FFB612', 'Commanders.com', 'hogshaven.com', 'Hogs Haven'],
+  ['bears', 'Bears', 'Chicago', 'NFC North', 'CHI', 'pawprint.fill', '#0B162A', '#C83803', 'ChicagoBears.com', 'windycitygridiron.com', 'Windy City Gridiron'],
+  ['lions', 'Lions', 'Detroit', 'NFC North', 'DET', 'cat.fill', '#0076B6', '#000000', 'DetroitLions.com', 'prideofdetroit.com', 'Pride of Detroit'],
+  ['packers', 'Packers', 'Green Bay', 'NFC North', 'GB', 'shippingbox.fill', '#203731', '#FFB612', 'Packers.com', 'acmepackingcompany.com', 'Acme Packing Company'],
+  ['vikings', 'Vikings', 'Minnesota', 'NFC North', 'MIN', 'sailboat.fill', '#4F2683', '#FFC62F', 'Vikings.com', 'dailynorseman.com', 'Daily Norseman'],
+  ['falcons', 'Falcons', 'Atlanta', 'NFC South', 'ATL', 'bird.fill', '#A71930', '#A5ACAF', 'AtlantaFalcons.com', 'thefalcoholic.com', 'The Falcoholic'],
+  ['panthers', 'Panthers', 'Carolina', 'NFC South', 'CAR', 'cat.fill', '#0085CA', '#101820', 'Panthers.com', 'catscratchreader.com', 'Cat Scratch Reader'],
+  ['saints', 'Saints', 'New Orleans', 'NFC South', 'NO', 'music.note', '#101820', '#D3BC8D', 'NewOrleansSaints.com', 'canalstreetchronicles.com', 'Canal Street Chronicles'],
+  ['buccaneers', 'Buccaneers', 'Tampa Bay', 'NFC South', 'TB', 'flag.2.crossed.fill', '#D50A0A', '#0A0A08', 'Buccaneers.com', 'bucsnation.com', 'Bucs Nation'],
+  ['cardinals', 'Cardinals', 'Arizona', 'NFC West', 'ARI', 'bird.fill', '#97233F', '#FFB612', 'AZCardinals.com', 'revengeofthebirds.com', 'Revenge of the Birds'],
+  ['rams', 'Rams', 'Los Angeles', 'NFC West', 'LAR', 'sun.max.fill', '#003594', '#FFA300', 'TheRams.com', 'turfshowtimes.com', 'Turf Show Times'],
+  ['49ers', '49ers', 'San Francisco', 'NFC West', 'SF', 'cablecar.fill', '#AA0000', '#FFFFFF', '49ers.com', 'ninersnation.com', 'Niners Nation'],
+  ['seahawks', 'Seahawks', 'Seattle', 'NFC West', 'SEA', 'bird.fill', '#002244', '#69BE28', 'Seahawks.com', 'fieldgulls.com', 'Field Gulls'],
+];
+
+/** A team's topic from its row in NFL_TEAMS */
+function nflTeam([id, name, place, division, abbreviation, symbol, color, ink, site, blog, blogName, extra = {}]) {
+  return {
+    id, name, handle: id, about: `the ${place} ${name}`,
+    symbol, color, ink, monogram: abbreviation,
+    style: 'team', section: 'Sports', league: 'nfl', division,
+    followedByDefault: extra.followedByDefault ?? false,
+    feeds: [
+      { url: `https://www.${site.toLowerCase()}/rss/news`, source: site },
+      { url: `https://www.${blog}/rss/index.xml`, source: blogName },
+      ...(extra.feeds ?? []),
+    ],
+  };
+}
+
+/**
+ * The accounts, in the order they claim stories: the teams before the NFL, so a team's story that SB Nation's league
+ * feed also carries goes to the team. "article" topics read as newspaper articles in the app; the rest show photo
+ * cards. A "team" topic's page wears its color exactly. `kind: 'person'` accounts follow a person's work. `section`
+ * groups topics in Discover, and a team sits under its `league`'s topic there; teams are followed only by choice.
  * A feed's `match` keeps only the items that mention it; `podcast` names the show's Apple Podcasts id, which gives
  * each episode a link (podcast feeds have none) and a key of its own.
  */
 const TOPICS = [
-  {
-    id: 'steelers', name: 'Steelers', handle: 'steelers', about: 'the Pittsburgh Steelers',
-    symbol: 'football.fill', color: '#101820', ink: '#FFB612', style: 'team',
-    feeds: [
-      { url: 'https://www.steelers.com/rss/news', source: 'Steelers.com' },
-      { url: 'https://www.behindthesteelcurtain.com/rss/index.xml', source: 'Behind the Steel Curtain' },
-      { url: 'https://steelersdepot.com/feed/', source: 'Steelers Depot' },
-      { url: 'https://profootballtalk.nbcsports.com/feed/', source: 'ProFootballTalk', match: /steelers|pittsburgh/i },
-      { url: 'https://sports.yahoo.com/nfl/rss/', source: 'Yahoo Sports', match: /steelers|pittsburgh/i },
-    ],
-  },
+  ...NFL_TEAMS.map(nflTeam),
   {
     id: 'nfl', name: 'NFL', handle: 'nfl', about: 'the NFL',
-    symbol: 'trophy.fill', color: '#013369', ink: '#FFFFFF', style: 'team',
+    symbol: 'trophy.fill', color: '#013369', ink: '#FFFFFF', style: 'team', section: 'Sports',
     // ESPN's feed answers Google Cloud with an empty body, so the league comes from other sources
     feeds: [
       { url: 'https://profootballtalk.nbcsports.com/feed/', source: 'ProFootballTalk' },
@@ -69,7 +130,7 @@ const TOPICS = [
   },
   {
     id: 'nba', name: 'NBA', handle: 'nba', about: 'the NBA',
-    symbol: 'basketball.fill', color: '#1D428A', ink: '#FFFFFF', style: 'team',
+    symbol: 'basketball.fill', color: '#1D428A', ink: '#FFFFFF', style: 'team', section: 'Sports',
     feeds: [
       { url: 'https://sports.yahoo.com/nba/rss/', source: 'Yahoo Sports' },
       { url: 'https://www.cbssports.com/rss/headlines/nba/', source: 'CBS Sports' },
@@ -77,7 +138,7 @@ const TOPICS = [
   },
   {
     id: 'mlb', name: 'MLB', handle: 'mlb', about: 'Major League Baseball',
-    symbol: 'baseball.fill', color: '#041E42', ink: '#FFFFFF', style: 'team',
+    symbol: 'baseball.fill', color: '#041E42', ink: '#FFFFFF', style: 'team', section: 'Sports',
     feeds: [
       { url: 'https://sports.yahoo.com/mlb/rss/', source: 'Yahoo Sports' },
       { url: 'https://www.cbssports.com/rss/headlines/mlb/', source: 'CBS Sports' },
@@ -86,7 +147,7 @@ const TOPICS = [
   },
   {
     id: 'soccer', name: 'Soccer', handle: 'soccer', about: 'soccer',
-    symbol: 'soccerball', color: '#2F7D32', ink: '#FFFFFF',
+    symbol: 'soccerball', color: GRAPHITE, ink: '#FFFFFF', section: 'Sports',
     feeds: [
       { url: 'https://feeds.bbci.co.uk/sport/football/rss.xml', source: 'BBC Sport' },
       { url: 'https://www.theguardian.com/football/rss', source: 'The Guardian' },
@@ -94,7 +155,7 @@ const TOPICS = [
   },
   {
     id: 'politics', name: 'Politics', handle: 'politics', about: 'US politics',
-    symbol: 'building.columns.fill', color: '#283F85', ink: '#FFFFFF', layout: 'article',
+    symbol: 'building.columns.fill', color: GRAPHITE, ink: '#FFFFFF', layout: 'article', section: 'News',
     feeds: [
       { url: 'https://feeds.npr.org/1014/rss.xml', source: 'NPR' },
       { url: 'https://rss.politico.com/politics-news.xml', source: 'Politico' },
@@ -106,7 +167,7 @@ const TOPICS = [
   },
   {
     id: 'world', name: 'World', handle: 'world', about: 'world news',
-    symbol: 'globe.americas.fill', color: '#0E6E5C', ink: '#FFFFFF', layout: 'article',
+    symbol: 'globe.americas.fill', color: GRAPHITE, ink: '#FFFFFF', layout: 'article', section: 'News',
     feeds: [
       { url: 'https://feeds.bbci.co.uk/news/world/rss.xml', source: 'BBC News' },
       { url: 'https://feeds.npr.org/1004/rss.xml', source: 'NPR' },
@@ -116,7 +177,7 @@ const TOPICS = [
   },
   {
     id: 'business', name: 'Business', handle: 'business', about: 'business and the economy',
-    symbol: 'chart.line.uptrend.xyaxis', color: '#1F6F43', ink: '#FFFFFF', layout: 'article',
+    symbol: 'chart.line.uptrend.xyaxis', color: GRAPHITE, ink: '#FFFFFF', layout: 'article', section: 'News',
     feeds: [
       { url: 'https://www.cnbc.com/id/100003114/device/rss/rss.html', source: 'CNBC' },
       { url: 'https://feeds.npr.org/1006/rss.xml', source: 'NPR' },
@@ -126,7 +187,7 @@ const TOPICS = [
   },
   {
     id: 'health', name: 'Health', handle: 'health', about: 'health and medicine',
-    symbol: 'stethoscope', color: '#B23A48', ink: '#FFFFFF', layout: 'article',
+    symbol: 'stethoscope', color: GRAPHITE, ink: '#FFFFFF', layout: 'article', section: 'News',
     feeds: [
       { url: 'https://www.statnews.com/feed/', source: 'STAT' },
       { url: 'https://feeds.npr.org/1128/rss.xml', source: 'NPR' },
@@ -135,7 +196,7 @@ const TOPICS = [
   },
   {
     id: 'science', name: 'Science', handle: 'science', about: 'science',
-    symbol: 'atom', color: '#2E5E8C', ink: '#FFFFFF', layout: 'article',
+    symbol: 'atom', color: GRAPHITE, ink: '#FFFFFF', layout: 'article', section: 'News',
     feeds: [
       { url: 'https://feeds.npr.org/1007/rss.xml', source: 'NPR' },
       { url: 'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml', source: 'BBC News' },
@@ -146,7 +207,7 @@ const TOPICS = [
   {
     // Before Tech, so an AI story in both its feeds and Tech's goes here
     id: 'ai', name: 'AI', handle: 'ai', about: 'artificial intelligence',
-    symbol: 'brain', color: '#6D3FC0', ink: '#FFFFFF',
+    symbol: 'brain', color: GRAPHITE, ink: '#FFFFFF', section: 'Tech',
     feeds: [
       { url: 'https://www.theverge.com/rss/ai-artificial-intelligence/index.xml', source: 'The Verge' },
       { url: 'https://techcrunch.com/category/artificial-intelligence/feed/', source: 'TechCrunch' },
@@ -155,7 +216,7 @@ const TOPICS = [
   },
   {
     id: 'apple', name: 'Apple', handle: 'apple', about: 'Apple',
-    symbol: 'apple.logo', color: '#4A4A4F', ink: '#FFFFFF',
+    symbol: 'apple.logo', color: GRAPHITE, ink: '#FFFFFF', section: 'Tech',
     feeds: [
       { url: 'https://9to5mac.com/feed/', source: '9to5Mac' },
       { url: 'https://feeds.macrumors.com/MacRumors-All', source: 'MacRumors' },
@@ -164,7 +225,7 @@ const TOPICS = [
   },
   {
     id: 'tech', name: 'Tech', handle: 'tech', about: 'technology',
-    symbol: 'cpu.fill', color: '#5B3FA0', ink: '#FFFFFF',
+    symbol: 'cpu.fill', color: GRAPHITE, ink: '#FFFFFF', section: 'Tech',
     feeds: [
       { url: 'https://www.theverge.com/rss/index.xml', source: 'The Verge' },
       { url: 'https://feeds.arstechnica.com/arstechnica/index', source: 'Ars Technica' },
@@ -175,7 +236,7 @@ const TOPICS = [
   },
   {
     id: 'film', name: 'Film & TV', handle: 'filmtv', about: 'film and television',
-    symbol: 'film.fill', color: '#9A4A2A', ink: '#FFFFFF',
+    symbol: 'film.fill', color: GRAPHITE, ink: '#FFFFFF', section: 'Entertainment',
     feeds: [
       { url: 'https://variety.com/feed/', source: 'Variety' },
       { url: 'https://deadline.com/feed/', source: 'Deadline' },
@@ -184,7 +245,7 @@ const TOPICS = [
   },
   {
     id: 'music', name: 'Music', handle: 'music', about: 'music',
-    symbol: 'music.note', color: '#B0285F', ink: '#FFFFFF',
+    symbol: 'music.note', color: GRAPHITE, ink: '#FFFFFF', section: 'Entertainment',
     feeds: [
       { url: 'https://pitchfork.com/feed/feed-news/rss', source: 'Pitchfork' },
       { url: 'https://www.billboard.com/feed/', source: 'Billboard' },
@@ -194,7 +255,7 @@ const TOPICS = [
   },
   {
     id: 'gaming', name: 'Gaming', handle: 'gaming', about: 'video games',
-    symbol: 'gamecontroller.fill', color: '#C2501E', ink: '#FFFFFF',
+    symbol: 'gamecontroller.fill', color: GRAPHITE, ink: '#FFFFFF', section: 'Entertainment',
     feeds: [
       { url: 'https://feeds.ign.com/ign/all', source: 'IGN' },
       { url: 'https://www.polygon.com/rss/index.xml', source: 'Polygon' },
@@ -205,7 +266,7 @@ const TOPICS = [
     // Crimson for the University of Alabama, which her profile names
     id: 'kaitlancollins', name: 'Kaitlan Collins', handle: 'kaitlancollins', kind: 'person',
     about: "Kaitlan Collins, CNN's chief White House correspondent and anchor of The Source",
-    symbol: 'person.fill', color: '#9E1B32', ink: '#FFFFFF', layout: 'article',
+    symbol: 'person.fill', color: GRAPHITE, ink: '#FFFFFF', layout: 'article', section: 'People',
     // Her own posts aren't open: her Bluesky account has been quiet since March 2025, and X and Instagram have no
     // usable access. So the account follows her show: its nightly podcast, and CNN's clips that name her (YouTube's
     // channel feed holds only the latest 15 videos and sometimes answers 404)
@@ -536,8 +597,9 @@ function claudeWriter(client) {
 
 // MARK: - Directory
 
-/** A person account's initials, which its avatar shows in place of a symbol: KC for Kaitlan Collins */
+/** The letters a topic's avatar shows in place of its symbol: a team's abbreviation, or a person's initials (KC) */
 function monogram(topic) {
+  if (topic.monogram) return topic.monogram;
   if (topic.kind !== 'person') return null;
   return topic.name.split(/\s+/).map((word) => word[0]).join('').slice(0, 2).toUpperCase();
 }
@@ -555,6 +617,10 @@ function topicEntry(topic, order) {
     style: topic.style ?? null,
     kind: topic.kind ?? null,
     monogram: monogram(topic),
+    section: topic.section,
+    league: topic.league ?? null,
+    division: topic.division ?? null,
+    followedByDefault: topic.followedByDefault ?? true,
     sources: [...new Set(topic.feeds.map((feed) => feed.source))],
     order,
   };
@@ -628,9 +694,10 @@ async function runTopics({ store, writer, briefer, log, topics = TOPICS }) {
       log.error(`Stories failed for ${topic.id}: ${error.message}`);
       continue;
     }
+    const limit = topic.league ? TEAM_POSTS_PER_RUN : POSTS_PER_RUN;
     let count = 0;
     for (const story of stories) {
-      if (count >= POSTS_PER_RUN) break;
+      if (count >= limit) break;
       const storyId = crypto.createHash('sha256').update(storyKey(story)).digest('hex').slice(0, 40);
       if (!(await store.claim(storyId, topic, story))) continue;
       try {
