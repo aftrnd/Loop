@@ -134,10 +134,24 @@ struct HomeView: View {
         let firstLoopId = viewModel.loops.first?.id
         let lastLoopId = viewModel.loops.last?.id
         let lastNewPostId = viewModel.lastNewPostId
+        let isCaughtUp = viewModel.isCaughtUp
+        
+        // Nothing new this visit: the feed opens on the caught-up line, over the posts you've seen
+        if isCaughtUp {
+            BaselineSpacedVStack(spacing: CardLayoutConstants.partSpacing) {
+                CaughtUpBreak()
+                PostDivider()
+            }
+            // Its loop starts where a first post's avatar would
+            .padding(.top, CardLayoutConstants.topPadding)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10))
+        }
         
         ForEach(viewModel.loops) { loop in
             let replies = viewModel.replyPreviews[loop.id]
-            let isFirst = loop.id == firstLoopId
+            let isFirst = loop.id == firstLoopId && !isCaughtUp
             let isLast = loop.id == lastLoopId
             
             // The divider sits a part spacing below where the post visibly ends, and the next avatar as far below it
@@ -292,12 +306,12 @@ struct HomeView: View {
 
 // MARK: - Caught Up
 
-/// Where the posts new since your last visit end and the ones you've seen begin: the last new post's divider ties a
-/// loop at its middle the first time it comes into view, and "You're all caught up" sits under it, centered, set as a
-/// post header's name and second line.
+/// Where the posts new since your last visit end and the ones you've seen begin, or the top of the feed when nothing
+/// is new: a divider with a loop tied at its middle, drawn the first time it comes into view, and "You're all caught
+/// up" under it, centered, set as a post header's name and second line.
 private struct CaughtUpBreak: View {
-    /// 0 while the divider is straight, 1 once its loop is tied
-    @State private var tie: CGFloat = 0
+    /// 0 before the line is drawn, 1 once it is whole
+    @State private var drawn: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -306,8 +320,8 @@ private struct CaughtUpBreak: View {
         let capHeight = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: traits).capHeight
         BaselineSpacedVStack(spacing: CardLayoutConstants.partSpacing) {
             // Twice as tall as the title's capitals, in whole points so the line stays on whole pixels. With Reduce
-            // Motion the loop is simply there
-            LoopedDivider(loopHeight: (capHeight * 2).rounded(), tie: reduceMotion ? 1 : tie)
+            // Motion the line is simply there
+            LoopedDivider(loopHeight: (capHeight * 2).rounded(), drawn: reduceMotion ? 1 : drawn)
 
             // The header's 4pt between the name's line and the second line
             VStack(spacing: 4) {
@@ -325,24 +339,24 @@ private struct CaughtUpBreak: View {
             .accessibilityElement(children: .combine)
         }
         .onScrollVisibilityChange(threshold: 0.5) { isVisible in
-            guard isVisible, tie == 0 else { return }
-            // Springs past the loop's size and settles, as a tied cord would
-            withAnimation(.spring(duration: 0.9, bounce: 0.3)) {
-                tie = 1
+            guard isVisible, drawn == 0 else { return }
+            // Linear in time: the line's own pace (see `LoopedLine`) slows it through the loop
+            withAnimation(.linear(duration: LoopedLine.drawDuration)) {
+                drawn = 1
             }
         }
     }
 }
 
-/// A divider that ties one loop at its middle: as `tie` goes from 0 to 1 the line rises there, curls back over itself
-/// and comes down across its own rise. Drawn in the divider's color, deepening to ink through the loop. The line sits
-/// at the bottom of the frame, where a divider would, with the loop above it.
+/// A divider with one loop tied at its middle, drawn from the leading end as `drawn` goes from 0 to 1. Drawn in the
+/// divider's color, deepening to ink through the loop. The line sits at the bottom of the frame, where a divider would,
+/// with the loop above it.
 private struct LoopedDivider: View {
     let loopHeight: CGFloat
-    var tie: CGFloat
+    var drawn: CGFloat
 
     var body: some View {
-        let line = LoopedLine(loopHeight: loopHeight, tie: tie)
+        let line = LoopedLine(loopHeight: loopHeight, drawn: drawn)
         let lineWidth = CardLayoutConstants.dividerHeight
         GeometryReader { proxy in
             // Ink across the loop, fading back to the divider's color over the loop's width on each side
@@ -360,7 +374,6 @@ private struct LoopedDivider: View {
             ZStack {
                 line.stroke(CardLayoutConstants.dividerColor, lineWidth: lineWidth)
                 line.stroke(ink, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
-                    .opacity(min(tie, 1))
             }
         }
         .frame(height: loopHeight + lineWidth)
@@ -375,22 +388,28 @@ private struct LoopedDivider: View {
     }
 }
 
-/// A line along its frame's bottom edge with one loop at its middle. The loop is the curve x = a u + r sin u,
-/// y = r (1 - cos u) over one turn of u, measured up from the line: it leaves and rejoins the line level, and crosses
-/// itself once r is more than a. r grows with `tie` to half the loop's height, and a is 0.3 of that, which rounds the
-/// loop like a tied cord (a half made a thin cursive l, a quarter a circle with short legs); so the line first rises,
-/// then curls into the loop.
+/// A line along its frame's bottom edge with one loop at its middle, drawn from the leading end like a pen: quick
+/// along the straight, slowing into the loop, going round it at a fifth of that pace, and picking up again after it.
+/// `drawn` is the share of the drawing's time gone. The loop is the curve x = a u + r sin u, y = r (1 - cos u) over
+/// one turn of u, measured up from the line: it leaves and rejoins the line level, and crosses itself since r is more
+/// than a. r is half the loop's height and a is 0.3 of that, which rounds the loop like a tied cord (a half made a
+/// thin cursive l, a quarter a circle with short legs).
 private struct LoopedLine: Shape {
     let loopHeight: CGFloat
-    var tie: CGFloat
+    var drawn: CGFloat
 
     var animatableData: CGFloat {
-        get { tie }
-        set { tie = newValue }
+        get { drawn }
+        set { drawn = newValue }
     }
 
-    /// a over the loop's full r
+    /// How long the line takes to draw
+    static let drawDuration: TimeInterval = 1.6
+
+    /// a over r
     private static let advanceRatio: CGFloat = 0.3
+    /// How much longer a point of the loop takes to draw than a point of the straight
+    private static let loopPace: CGFloat = 5
 
     /// How far along the line the loop runs: one turn of u, 2 pi a
     static func loopWidth(height: CGFloat) -> CGFloat {
@@ -404,22 +423,56 @@ private struct LoopedLine: Shape {
     func path(in rect: CGRect) -> Path {
         let lineY = rect.maxY - CardLayoutConstants.dividerHeight / 2
         let advance = Self.advance(height: loopHeight)
-        let radius = loopHeight / 2 * tie
+        let radius = loopHeight / 2
         let start = rect.midX - Self.loopWidth(height: loopHeight) / 2
         let steps = 96
 
         var path = Path()
+        var loopLength: CGFloat = 0
+        var point = CGPoint(x: start, y: lineY)
         path.move(to: CGPoint(x: rect.minX, y: lineY))
-        path.addLine(to: CGPoint(x: start, y: lineY))
+        path.addLine(to: point)
         for step in 1...steps {
             let u = 2 * .pi * CGFloat(step) / CGFloat(steps)
-            path.addLine(to: CGPoint(
-                x: start + advance * u + radius * sin(u),
-                y: lineY - radius * (1 - cos(u))
-            ))
+            let next = CGPoint(x: start + advance * u + radius * sin(u), y: lineY - radius * (1 - cos(u)))
+            loopLength += hypot(next.x - point.x, next.y - point.y)
+            path.addLine(to: next)
+            point = next
         }
         path.addLine(to: CGPoint(x: rect.maxX, y: lineY))
-        return path
+
+        guard drawn < 1 else { return path }
+        let lead = start - rect.minX
+        let length = lead + loopLength + (rect.maxX - point.x)
+        let reach = Self.reach(at: max(drawn, 0), loop: lead...(lead + loopLength), ramp: Self.loopWidth(height: loopHeight),
+                               length: length)
+        return path.trimmedPath(from: 0, to: reach / max(length, 1))
+    }
+
+    /// How far along the line the pen is once `time` of the drawing has gone. Each point takes 1 on the straight and
+    /// `loopPace` in the loop, easing between them over `ramp` on either side, so the pen never jumps speed.
+    private static func reach(at time: CGFloat, loop: ClosedRange<CGFloat>, ramp: CGFloat, length: CGFloat) -> CGFloat {
+        func pace(_ s: CGFloat) -> CGFloat {
+            let into = smoothstep((s - loop.lowerBound + ramp) / ramp)
+            let out = smoothstep((s - loop.upperBound) / ramp)
+            return 1 + (loopPace - 1) * into * (1 - out)
+        }
+        func smoothstep(_ x: CGFloat) -> CGFloat {
+            let t = min(max(x, 0), 1)
+            return t * t * (3 - 2 * t)
+        }
+        // Time to each of a run of points along the line, then the point the time given has reached
+        let samples = 240
+        let step = length / CGFloat(samples)
+        var times: [CGFloat] = [0]
+        for i in 1...samples {
+            let s = step * CGFloat(i)
+            times.append(times[i - 1] + (pace(s - step) + pace(s)) / 2 * step)
+        }
+        let target = time * times[samples]
+        guard let i = times.firstIndex(where: { $0 >= target }), i > 0 else { return 0 }
+        let share = (target - times[i - 1]) / max(times[i] - times[i - 1], .ulpOfOne)
+        return step * (CGFloat(i - 1) + share)
     }
 }
 

@@ -25,6 +25,12 @@ final class HomeFeedViewModel {
         return loops[index - 1].id
     }
 
+    /// Nothing showing was new this visit: Home says you're caught up at the top of the feed, until a ranking brings
+    /// something new or you post.
+    var isCaughtUp: Bool {
+        !loops.isEmpty && !loops.contains { newPostIds.contains($0.id) }
+    }
+
     // Reply previews for each loop
     private(set) var replyPreviews: [String: [Loop]] = [:] // loopId -> reply previews
 
