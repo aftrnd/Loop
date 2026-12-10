@@ -50,9 +50,10 @@ struct NewsArticle: View {
                 if imageURL != nil {
                     photo
                 }
+                // A credit, not part of the story, so a level quieter than the standfirst
                 Text("Summarized by Loop")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.tertiary)
                     .visibleTopAtCapHeight(of: .footnote)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
