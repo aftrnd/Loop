@@ -339,6 +339,15 @@ function firstImageIn(html) {
   return match ? decodeEntities(match[1]) : null;
 }
 
+/**
+ * Whether a media tag names an image: by its medium, or without one by its type. A YouTube feed's media:content is the
+ * video player (application/x-shockwave-flash), wider than its thumbnail, so it was taken as the post's photo
+ */
+function isImage(media) {
+  if (media['@_medium'] != null) return String(media['@_medium']) === 'image';
+  return media['@_type'] == null || String(media['@_type']).startsWith('image');
+}
+
 /** The largest image a feed item names in its media tags or enclosure, else the first one in its HTML */
 function feedImage(item, html) {
   const candidates = [
@@ -347,7 +356,7 @@ function feedImage(item, html) {
     ...asArray(item['media:group']?.['media:thumbnail']),
     ...asArray(item['media:thumbnail']),
     ...asArray(item.enclosure).filter((enclosure) => String(enclosure['@_type'] ?? 'image').startsWith('image')),
-  ].filter((media) => media && media['@_url'] && String(media['@_medium'] ?? 'image') === 'image');
+  ].filter((media) => media && media['@_url'] && isImage(media));
   candidates.sort((a, b) => Number(b['@_width'] ?? 0) - Number(a['@_width'] ?? 0));
   return candidates[0]?.['@_url'] ?? firstImageIn(html);
 }
