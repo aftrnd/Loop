@@ -457,7 +457,7 @@ private struct TopicStoryLink: View {
             : UIFont.roundedSystemFont(.headline, weight: .semibold, compatibleWith: traits)
         let title = photo?.title ?? ""
         // An arrow for a link that leaves the app, quieter than the headline, as on the feed's link cards
-        let arrow = Text(Image(systemName: "arrow.up.right")).foregroundStyle(.white.opacity(0.6))
+        let arrow = Text.outboundArrow(after: font, weight: .semibold).foregroundStyle(.white.opacity(0.6))
         Button {
             if let url = photo?.articleURL {
                 openURL(url)

@@ -7,6 +7,7 @@ struct NewsLinkCard: View {
     let link: LoopLink
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The card and the tab, with the text reversed out of them
     private static let ink = InkFrame.ink
@@ -79,7 +80,9 @@ struct NewsLinkCard: View {
     /// The story's site under the headline, quieter than it, with an arrow for a link that leaves the app. A long domain
     /// gives up its middle, so the site's name and the arrow stay
     private func domainLine(_ domain: String) -> some View {
-        Text("\(domain)  \(Image(systemName: "arrow.up.right"))")
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        let font = UIFont.roundedSystemFont(.footnote, weight: .medium, compatibleWith: traits)
+        return Text("\(domain)  \(Text.outboundArrow(after: font, weight: .medium))")
             .font(.footnote.weight(.medium))
             .foregroundStyle(Self.paper.opacity(0.6))
             .lineLimit(1)
@@ -138,6 +141,35 @@ extension View {
             .overlay {
                 InkFrame.edge
             }
+    }
+}
+
+// MARK: - Outbound arrow
+
+extension Text {
+    /// The arrow that ends a line of text linking out of the app, for text in `font` at `weight`, as tall as the line's
+    /// lowercase letters: the head's flat arm meets the x-height as an x does, and the round tail passes under the
+    /// baseline as an o does, by the o's overshoot. It is set two weights heavier than the text, so its strokes,
+    /// shrunk to that height, come out as heavy as the letters' stems, a touch lighter as a diagonal should be (bold
+    /// beside medium is 90 percent of the stem, heavy beside semibold 91).
+    static func outboundArrow(after font: UIFont, weight: UIImage.SymbolWeight) -> Text {
+        let name = "arrow.up.right"
+        let arrowWeight = UIImage.SymbolWeight(rawValue: min(weight.rawValue + 2, UIImage.SymbolWeight.black.rawValue))
+            ?? .bold
+        // Measured large, where a pixel of antialiasing is a small part of it, then scaled down
+        let measuredSize: CGFloat = 60
+        guard let ink = SymbolInk.measure(name, pointSize: measuredSize, weight: arrowWeight), ink.box.height > 0 else {
+            return Text(Image(systemName: name))
+        }
+        // How far an o's round bottom reaches under the baseline, a negative y
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: "o", attributes: [.font: font]))
+        let overshoot = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds).minY
+        let scale = (font.xHeight - overshoot) / ink.box.height
+        // How far its ink reaches below the baseline the text sets the image on
+        let baseline = ink.frame.height - (ink.image.baselineOffsetFromBottom ?? 0)
+        return Text(Image(systemName: name))
+            .font(.system(size: measuredSize * scale, weight: Font.Weight(arrowWeight)))
+            .baselineOffset((ink.box.maxY - baseline) * scale + overshoot)
     }
 }
 
