@@ -32,9 +32,10 @@ struct TopicPage: Hashable {
     }
 }
 
-/// A topic's page, laid out like a profile without the avatar: the topic's name and the line under it on a wallpaper of
-/// its latest stories' photos, which move on by themselves and swipe, with the headline of the one showing, Follow in
-/// Liquid Glass at the card's foot, and the topic's latest posts on the page at full height.
+/// A topic's page, laid out like a profile on the topic's own color: its latest stories' photos in the avatar's place,
+/// which move on by themselves and swipe, the topic's name and the line under it beside them, the headline of the one
+/// showing where a bio would be, Follow in Liquid Glass at the card's foot, and the topic's latest posts on the page at
+/// full height. No type sits on a photo.
 struct TopicView: View {
     let page: TopicPage
 
@@ -51,7 +52,7 @@ struct TopicView: View {
     /// How far the page is scrolled. Only the full-height page scrolls; the card always shows the header
     @State private var scrollPosition = ScrollPosition(edge: .top)
 
-    /// The wallpaper's photo showing, nil for the first
+    /// The photo showing, nil for the first
     @State private var shownPhoto: TopicPhoto?
 
     @State private var isFollowLoading = false
@@ -146,7 +147,7 @@ struct TopicView: View {
             VStack(spacing: 0) {
                 header
 
-                // The topic's posts, fading in as the sheet opens on the page that rises over the wallpaper's foot
+                // The topic's posts, fading in as the sheet opens on the page that rises over the color's foot
                 ProfileFeedSection(viewModel: feedViewModel, selectedTab: .posts)
                     // The first post's avatar starts a part spacing below the page's top, and 8pt inside its card
                     .padding(.top, ProfileGeometry.part - CardLayoutConstants.topPadding)
@@ -176,9 +177,25 @@ struct TopicView: View {
 
     // MARK: - Header
 
-    /// The wallpaper with the topic's name and line, and Follow under them, a part spacing apart.
+    /// The topic's photos and name, its headline and Follow under them, a part spacing apart, on the topic's color.
     private var header: some View {
-        TopicHeaderLayout(page: page, feed: feedViewModel, shownPhoto: shownPhoto) {
+        let photos = TopicPhoto.latest(for: page, feed: feedViewModel)
+        let index = photos.firstIndex { $0 == shownPhoto } ?? 0
+        return TopicHeaderLayout(page: page, feed: feedViewModel, shownPhoto: shownPhoto) {
+            Group {
+                if photos.isEmpty {
+                    // Until the topic's posts load with a photo, from Discover, its own tile
+                    TopicAvatar(topic: page.topic, size: ProfileGeometry.avatarSize)
+                } else {
+                    TopicPhotoCarousel(page: page, feed: feedViewModel, shown: $shownPhoto)
+                        .clipShape(AvatarShape())
+                        .overlay {
+                            ProfileAvatarRim()
+                        }
+                }
+            }
+            .modifier(ProfileAvatarShadow())
+        } follow: {
             followButton
                 .modifier(SheetExpansionHeight(
                     metrics: sheetMetrics,
@@ -188,28 +205,24 @@ struct TopicView: View {
                     expanded: ProfileGeometry.fullHeightActionHeight
                 ))
         }
-        // The wallpaper always renders dark, like a contact poster, and so do the type and the glass on it
+        // The topic's color is deep, like a contact poster, so the type and the glass on it render dark
         .environment(\.colorScheme, .dark)
         .padding(.horizontal, ProfileGeometry.margin)
-        // The wallpaper ends as far below Follow as it sits from the sides, so on the card it stays concentric with
-        // the sheet's corners
+        .overlay(alignment: .topTrailing) {
+            if photos.indices.contains(index) {
+                TopicPhotoCredit(photo: photos[index])
+                    .environment(\.colorScheme, .dark)
+            }
+        }
+        // The color ends as far below Follow as it sits from the sides, so on the card it stays concentric with the
+        // sheet's corners
         .padding(.bottom, ProfileGeometry.part)
         .foregroundStyle(.white)
         .background {
-            // Darkest from Follow's top down, a part spacing below the text, as a profile's is from a part spacing
-            // below its avatar
-            let heroHeight = cardHeight - ProfileGeometry.part - ProfileGeometry.cardActionHeight
-            // Its photos swipe
-            ProfileBackdrop(
-                cardHeight: cardHeight,
-                heroHeight: heroHeight,
-                shade: page.topic.pageColor,
-                isInteractive: true
-            ) {
-                TopicWallpaper(page: page, feed: feedViewModel, shown: $shownPhoto)
-            }
-            // On under the page's rounded corners
-            .padding(.bottom, -ProfileGeometry.wallpaperReach)
+            page.topic.pageColor
+                // On under the page's rounded corners
+                .padding(.bottom, -ProfileGeometry.wallpaperReach)
+                .accessibilityHidden(true)
         }
         // Nothing in the header sits on the sheet's glass, so nothing in it is vibrant
         .environment(\.backgroundMaterial, nil)
@@ -217,8 +230,8 @@ struct TopicView: View {
 
     // MARK: - Follow
 
-    /// Follow in clear Liquid Glass with a white label, the glass made for controls on photos, which the wallpaper's
-    /// shade keeps legible. Following stays on the same glass with its own symbol and title. Its label shows once
+    /// Follow in clear Liquid Glass with a white label, over the topic's color. Following stays on the same glass with
+    /// its own symbol and title. Its label shows once
     /// whether you follow it is known, so it never flips from Follow to Following as the page opens.
     private var followButton: some View {
         let isFollowing = isFollowing ?? false
@@ -307,6 +320,8 @@ extension TopicView {
         let contentWidth = context.width - ProfileGeometry.margin * 2
         let header = TopicHeaderLayout(page: page, feed: nil, shownPhoto: nil) {
             Color.clear
+        } follow: {
+            Color.clear
                 .frame(height: ProfileGeometry.cardActionHeight)
         }
         // The app's type, which the sheet inherits from the root
@@ -323,15 +338,16 @@ extension TopicView {
 
 // MARK: - Topic Text
 
-/// The topic's name a part spacing below the close button, as a profile's avatar is, the line under it, then the
-/// headline of the story on the wallpaper, a dot for each photo, and Follow, each a part spacing below the last. News
-/// topics set the name in New York, as their posts' headlines are. A view of its own so the card's height, its detent,
-/// can be worked out with the same layout before the sheet opens.
-private struct TopicHeaderLayout<Follow: View>: View {
+/// A profile's identity row a part spacing below the close button, the topic's photos in the avatar's place with its
+/// name and the line under it beside them, then the headline of the photo showing, a dot for each photo, and Follow,
+/// each a part spacing below the last. News topics set the name in New York, as their posts' headlines are. A view of
+/// its own so the card's height, its detent, can be worked out with the same layout before the sheet opens.
+private struct TopicHeaderLayout<Photo: View, Follow: View>: View {
     let page: TopicPage
     /// The topic's posts, once they load; until then the lines come from the post the page was opened from
     let feed: ProfileFeedViewModel?
     let shownPhoto: TopicPhoto?
+    @ViewBuilder let photo: Photo
     @ViewBuilder let follow: Follow
 
     var body: some View {
@@ -344,16 +360,15 @@ private struct TopicHeaderLayout<Follow: View>: View {
             Color.clear
                 .frame(height: ProfileGeometry.closeButtonTop + ProfileGeometry.closeButtonSize)
 
-            ProfileNameBlock(name: page.name, isSerif: page.topic.isArticle, lines: TopicLines(page: page, feed: feed))
-                .modifier(TopicTypeShadow())
-                // A swipe across the type pages the photos behind it
-                .allowsHitTesting(false)
+            ProfileIdentityRow(name: page.name, isSerif: page.topic.isArticle) {
+                photo
+            } lines: {
+                TopicLines(page: page, feed: feed)
+            }
 
             TopicStoryLink(page: page, photo: photos.indices.contains(index) ? photos[index] : nil)
-                .modifier(TopicTypeShadow())
 
             TopicPageDots(count: photos.count, index: index)
-                .modifier(TopicTypeShadow())
 
             follow
         }
@@ -424,7 +439,7 @@ private struct TopicSourcesLine: View {
     }
 }
 
-/// The headline of the story whose photo the wallpaper shows, which changes as the photos are swiped and opens the
+/// The headline of the story whose photo is showing, which changes as the photos are swiped and opens the
 /// story. Set as the topic's posts set their headlines: New York for news topics, the link card's headline for the
 /// rest. It always takes two lines, so the card is as tall whatever the headline.
 private struct TopicStoryLink: View {
@@ -487,7 +502,7 @@ private struct TopicStoryLink: View {
     }
 }
 
-/// A dot for each photo on the wallpaper, the one showing brightest, centered above Follow. The line is always there,
+/// A dot for each photo, the one showing brightest, centered above Follow. The line is always there,
 /// its dots drawn once there is more than one photo, so the card is as tall before the topic's posts load as after.
 private struct TopicPageDots: View {
     let count: Int
@@ -497,7 +512,7 @@ private struct TopicPageDots: View {
 
     var body: some View {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
-        // As tall as the lowercase of the credit, the wallpaper's smallest type, and a dot apart
+        // As tall as the lowercase of the credit, the card's smallest type, and a dot apart
         let dot = UIFont.roundedSystemFont(.footnote, weight: .semibold, compatibleWith: traits).xHeight
         HStack(spacing: dot) {
             ForEach(0..<count, id: \.self) { page in
@@ -516,7 +531,7 @@ private struct TopicPageDots: View {
     }
 }
 
-// MARK: - Wallpaper
+// MARK: - Photos
 
 private extension LoopTopic {
     /// The topic's color on its page: a team's own, exactly, or for any other topic its color darkened to a deep shade
@@ -526,16 +541,7 @@ private extension LoopTopic {
     }
 }
 
-/// A soft shadow under the white type on the wallpaper, so it holds on the photos' brightest parts, where the shade is
-/// lightest or none: faint and wide, with no offset, so it darkens around the letters without an edge
-private struct TopicTypeShadow: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .shadow(color: .black.opacity(0.35), radius: 6)
-    }
-}
-
-/// A story photo the wallpaper shows, with what its credit says. Sendable, as a scroll position's id
+/// A story photo the page shows, with what its credit says. Sendable, as a scroll position's id
 private nonisolated struct TopicPhoto: Hashable, Sendable {
     let url: URL
     let source: String
@@ -544,7 +550,7 @@ private nonisolated struct TopicPhoto: Hashable, Sendable {
     let title: String
     let articleURL: URL?
 
-    /// How many of the latest stories the wallpaper shows
+    /// How many of the latest stories the page shows
     private static let limit = 3
 
     /// The photos of the topic's latest stories, newest first, or of the post the page was opened from until the
@@ -571,10 +577,11 @@ private nonisolated struct TopicPhoto: Hashable, Sendable {
     }
 }
 
-/// A topic's wallpaper: its latest stories' photos in full color, side by side to swipe through, each on the topic's
-/// color until it has loaded. It moves on to the next photo by itself a few seconds after the last change, unless it is
-/// being swiped or motion is reduced. The post the page was opened from stands in until the topic's posts load.
-private struct TopicWallpaper: View {
+/// A topic's latest stories' photos in full color, side by side to swipe through in the avatar's place, each on the
+/// topic's color until it has loaded. It moves on to the next photo by itself a few seconds after the last change,
+/// unless it is being swiped or motion is reduced. The post the page was opened from stands in until the topic's posts
+/// load.
+private struct TopicPhotoCarousel: View {
     let page: TopicPage
     let feed: ProfileFeedViewModel
     /// The photo showing, nil for the first
@@ -606,7 +613,7 @@ private struct TopicWallpaper: View {
         let photos = TopicPhoto.latest(for: page, feed: feed)
         // The one swiped to, or the first when the topic's posts arrive without it
         let index = photos.firstIndex { $0 == shown } ?? 0
-        // Each photo is the size the wallpaper is given. A horizontal scroll view is as tall as its content, and
+        // Each photo is the size the carousel is given. A horizontal scroll view is as tall as its content, and
         // photos sized relative to it came out 656pt tall on a 308pt card (iOS 27.2), centered past its top
         GeometryReader { proxy in
             ScrollView(.horizontal) {
@@ -658,12 +665,6 @@ private struct TopicWallpaper: View {
                 position.scrollTo(id: next, anchor: .leading)
             }
         }
-        .overlay(alignment: .topTrailing) {
-            if photos.indices.contains(index) {
-                TopicPhotoCredit(photo: photos[index])
-                    .allowsHitTesting(false)
-            }
-        }
     }
 }
 
@@ -684,7 +685,6 @@ private struct TopicPhotoCredit: View {
             .fontWeight(.semibold)
             .foregroundStyle(.white.opacity(0.85))
             .lineLimit(1)
-            .modifier(TopicTypeShadow())
             // Changes with the photo: the old credit fades out, then the new one in, as two texts in one place
             // crossfaded read as neither
             .id(photo)
@@ -697,5 +697,6 @@ private struct TopicPhotoCredit: View {
             // Centered in a band from the top twice as deep as the close button's middle: the font centers its
             // capitals in its line, so they center on that middle
             .frame(height: middle * 2)
+            .allowsHitTesting(false)
     }
 }

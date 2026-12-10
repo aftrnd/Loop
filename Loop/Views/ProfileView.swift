@@ -881,6 +881,8 @@ struct ProfileActionLabel: View {
 /// worked out with the same layout before the sheet opens.
 struct ProfileIdentityRow<Avatar: View, Lines: View>: View {
     let name: String
+    /// Sets the name in New York, as on a news topic's page
+    var isSerif = false
     @ViewBuilder let avatar: Avatar
     /// The location and the handle
     @ViewBuilder let lines: Lines
@@ -890,7 +892,7 @@ struct ProfileIdentityRow<Avatar: View, Lines: View>: View {
             avatar
                 .frame(width: ProfileGeometry.avatarSize, height: ProfileGeometry.avatarSize)
             
-            ProfileNameBlock(name: name, lines: lines)
+            ProfileNameBlock(name: name, isSerif: isSerif, lines: lines)
                 .alignmentGuide(VerticalAlignment.center) { ($0[.visibleTop] + $0[.visibleBottom]) / 2 }
         }
         // It visibly spans the avatar, which is taller than the lines beside it; the text inside doesn't change that
@@ -899,7 +901,8 @@ struct ProfileIdentityRow<Avatar: View, Lines: View>: View {
     }
 }
 
-/// The name, then the lines under it, beside a profile's avatar or alone on a topic's page. White, on the wallpaper.
+/// The name, then the lines under it, beside a profile's avatar or a topic's photos. White, on the wallpaper or the
+/// topic's color.
 /// Every line starts its ink, not its frame, where the text starts: at 34pt the name's first letter sits visibly inside
 /// its frame (2pt for an M), which set it further in than the lines under it.
 struct ProfileNameBlock<Lines: View>: View {
