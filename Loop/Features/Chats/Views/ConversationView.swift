@@ -26,7 +26,8 @@ struct ConversationView: View {
         GeometryReader { geometry in
             messageScrollView(geometry: geometry)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        // A bar rather than an inset, so the scroll edge effect runs under the field too, as it does under the toolbar
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             MessageInputView(
                 messageText: $viewModel.messageText,
                 onSend: {
@@ -109,6 +110,9 @@ struct ConversationView: View {
                         .id("messagesBottom")
                 }
                 .scrollBounceBehavior(.always, axes: [.vertical])
+                // Messages fade out softly under the toolbar and the field. Left automatic, iOS 27.2 draws the hard
+                // style here: a dividing line with the bubbles cut off and frosted above it
+                .scrollEdgeEffectStyle(.soft, for: .all)
                 .scrollIndicators(.visible)
                 .contentMargins(.horizontal, 0, for: .scrollContent)
                 .scrollDismissesKeyboard(.interactively)
