@@ -1,7 +1,8 @@
 import SwiftUI
 
 // MARK: - Post Media
-// Photo views shared by PostContent and ReplyCardView: a single photo, a swipeable carousel and its page dots.
+// Photo views shared by PostContent and ReplyCardView: a single photo, a swipeable carousel and its page dots, each in
+// an ink frame like a link card's, as tall overall as the photo was alone. Pass `InkFrame.photoRadius` as the corner.
 
 struct SingleMediaView: View {
     let media: LoopMedia
@@ -15,28 +16,29 @@ struct SingleMediaView: View {
         switch media.type {
         case .image:
             let displayMode = determineDisplayMode(media: media)
+            let photoHeight = displayMode.height - 2 * InkFrame.width
             
             GeometryReader { geometry in
+                let photoWidth = geometry.size.width - 2 * InkFrame.width
                 CachedAsyncImage(
                     url: URL(string: media.url),
-                    targetSize: CGSize(width: geometry.size.width, height: displayMode.height)
+                    targetSize: CGSize(width: photoWidth, height: photoHeight)
                 ) { image in
                     image
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: geometry.size.width, height: displayMode.height)
+                        .frame(width: photoWidth, height: photoHeight)
                         .clipped()
                 } placeholder: {
                     ZStack {
-                        RoundedRectangle(cornerRadius: cornerRadius)
-                            .fill(Color.secondary.opacity(0.2))
+                        Color.secondary.opacity(0.2)
                         ProgressView()
                             .scaleEffect(1.0)
                     }
-                    .frame(width: geometry.size.width, height: displayMode.height)
+                    .frame(width: photoWidth, height: photoHeight)
                 }
-                .frame(width: geometry.size.width, height: displayMode.height)
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+                .frame(width: photoWidth, height: photoHeight)
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .photoViewerSource(index: 0, in: transitionNamespace, cornerRadius: cornerRadius)
                 .overlay(
                     Group {
@@ -46,6 +48,7 @@ struct SingleMediaView: View {
                         }
                     }
                 )
+                .inkFramed()
             }
             .frame(height: displayMode.height)
             .onTapGesture {
@@ -143,6 +146,11 @@ struct MultipleMediaView: View {
         return ImageDisplayMode(height: clampedHeight, contentMode: .fill)
     }
     
+    /// The photos' height inside the frame
+    private var photoHeight: CGFloat {
+        carouselHeight - 2 * InkFrame.width
+    }
+    
     var body: some View {
         GeometryReader { geometry in
             let containerWidth = geometry.size.width
@@ -153,12 +161,12 @@ struct MultipleMediaView: View {
                         CarouselPhotoView(
                             media: mediaItem,
                             cornerRadius: cornerRadius,
-                            height: carouselHeight,
+                            height: photoHeight,
                             onPhotoTap: { onPhotoTap(index) },
                             showDebugOverlay: showDebugOverlay
                         )
                         .photoViewerSource(index: index, in: transitionNamespace, cornerRadius: cornerRadius)
-                        .frame(width: containerWidth, height: carouselHeight)
+                        .frame(width: containerWidth, height: photoHeight)
                         .containerRelativeFrame(.horizontal)
                         .id(index)
                     }
@@ -179,8 +187,8 @@ struct MultipleMediaView: View {
                 }
             }
         }
-        .frame(height: carouselHeight)
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+        .frame(height: photoHeight)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay(
             Group {
                 if showDebugOverlay {
@@ -194,6 +202,7 @@ struct MultipleMediaView: View {
             PageIndicator(currentPage: currentIndex, pageCount: media.count)
                 .padding(.bottom, 8)
         }
+        .inkFramed()
     }
 }
 
@@ -227,7 +236,7 @@ struct CarouselPhotoView: View {
                 }
             }
             .frame(height: height)
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay(
                 Group {
                     if showDebugOverlay {

@@ -74,7 +74,6 @@ enum CardLayoutConstants {
     static let avatarLineGap: CGFloat = 12 // Gap between avatar edge and conversation line
     
     // MARK: - Media
-    static let mediaCornerRadius: CGFloat = 12
     static let photoCarouselSpacing: CGFloat = 10 // Spacing between photos in multi-photo carousels
     
     // MARK: - Computed Values (DO NOT MODIFY - Derived from base values)
@@ -282,8 +281,9 @@ struct ReplyCardView: View {
         Group {
             if reply.media.count == 1, let firstMedia = reply.media.first {
                 // Single image - tappable
-                SingleReplyMediaView(
+                SingleMediaView(
                     media: firstMedia,
+                    cornerRadius: InkFrame.photoRadius,
                     transitionNamespace: photoTransition,
                     onPhotoTap: {
                         openPhotoViewer(at: 0)
@@ -292,8 +292,9 @@ struct ReplyCardView: View {
                 )
             } else if reply.media.count > 1 {
                 // Multiple images - swipeable carousel
-                MultipleReplyMediaView(
+                MultipleMediaView(
                     media: reply.media,
+                    cornerRadius: InkFrame.photoRadius,
                     currentIndex: $currentMediaIndex,
                     transitionNamespace: photoTransition,
                     onPhotoTap: { index in
@@ -311,190 +312,6 @@ struct ReplyCardView: View {
         isPhotoViewerPresented = true
     }
     
-}
-
-// MARK: - Helper Views for Reply Media
-
-struct SingleReplyMediaView: View {
-    let media: LoopMedia
-    /// The namespace the photo viewer zooms out of and back into, if the photo opens one
-    var transitionNamespace: Namespace.ID? = nil
-    let onPhotoTap: () -> Void
-    var showDebugOverlay: Bool = false
-    
-    var body: some View {
-        if let width = media.width, let height = media.height, height > 0 {
-            let aspectRatio = CGFloat(width) / CGFloat(height)
-            // Calculate proportional height like regular media views
-            let baseWidth: CGFloat = 350
-            let proportionalHeight = baseWidth / aspectRatio
-            let minHeight: CGFloat = 150
-            let maxHeight: CGFloat = 500
-            
-            // Photo height determines post height, always crop sides to fit width
-            let mediaHeight: CGFloat = max(minHeight, min(maxHeight, proportionalHeight))
-            
-            GeometryReader { geometry in
-                CachedAsyncImage(
-                    url: URL(string: media.url),
-                    targetSize: CGSize(width: geometry.size.width, height: mediaHeight)
-                ) { image in
-                    image
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: geometry.size.width, height: mediaHeight)
-                        .clipped()
-                } placeholder: {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: CardLayoutConstants.mediaCornerRadius)
-                            .fill(Color(.systemGray5))
-                        ProgressView()
-                            .scaleEffect(1.0)
-                    }
-                    .frame(width: geometry.size.width, height: mediaHeight)
-                }
-                .frame(width: geometry.size.width, height: mediaHeight)
-                .clipShape(RoundedRectangle(cornerRadius: CardLayoutConstants.mediaCornerRadius))
-                .photoViewerSource(index: 0, in: transitionNamespace, cornerRadius: CardLayoutConstants.mediaCornerRadius)
-                .overlay(
-                    Group {
-                        if showDebugOverlay {
-                            RoundedRectangle(cornerRadius: CardLayoutConstants.mediaCornerRadius)
-                                .stroke(Color.red, lineWidth: 1)
-                        }
-                    }
-                )
-            }
-            .frame(height: mediaHeight)
-            .onTapGesture {
-                onPhotoTap()
-            }
-        }
-    }
-}
-
-struct MultipleReplyMediaView: View {
-    let media: [LoopMedia]
-    @Binding var currentIndex: Int
-    /// The namespace the photo viewer zooms out of and back into, if the photos open one
-    var transitionNamespace: Namespace.ID? = nil
-    let onPhotoTap: (Int) -> Void
-    var showDebugOverlay: Bool = false
-    
-    // Local state for scroll position (needs to be optional for ScrollView API)
-    @State private var scrollPosition: Int?
-    
-    var carouselHeight: CGFloat {
-        guard let firstMedia = media.first,
-              let width = firstMedia.width,
-              let height = firstMedia.height,
-              height > 0 else { return 300 }
-        
-        let aspectRatio = CGFloat(width) / CGFloat(height)
-        // Calculate proportional height like regular media views
-        let baseWidth: CGFloat = 350
-        let proportionalHeight = baseWidth / aspectRatio
-        let minHeight: CGFloat = 150
-        let maxHeight: CGFloat = 500
-        
-        // Photo height determines post height, always crop sides to fit width
-        return max(minHeight, min(maxHeight, proportionalHeight))
-    }
-    
-    var body: some View {
-        GeometryReader { geometry in
-            let containerWidth = geometry.size.width
-            
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: CardLayoutConstants.photoCarouselSpacing) {
-                    ForEach(Array(media.enumerated()), id: \.offset) { index, mediaItem in
-                        ReplyCarouselPhotoView(
-                            media: mediaItem,
-                            height: carouselHeight,
-                            onPhotoTap: { onPhotoTap(index) },
-                            showDebugOverlay: showDebugOverlay
-                        )
-                        .photoViewerSource(index: index, in: transitionNamespace, cornerRadius: CardLayoutConstants.mediaCornerRadius)
-                        .frame(width: containerWidth, height: carouselHeight)
-                        .containerRelativeFrame(.horizontal)
-                        .id(index)
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.viewAligned)
-            .scrollPosition(id: $scrollPosition)
-            .onChange(of: scrollPosition) { _, newValue in
-                if let newValue = newValue {
-                    currentIndex = newValue
-                }
-            }
-            // Follows the photo viewer as it pages, so closing it zooms back into a visible photo
-            .onChange(of: currentIndex) { _, newValue in
-                if scrollPosition != newValue {
-                    scrollPosition = newValue
-                }
-            }
-        }
-        .frame(height: carouselHeight)
-        .clipShape(RoundedRectangle(cornerRadius: CardLayoutConstants.mediaCornerRadius))
-        .overlay(
-            Group {
-                if showDebugOverlay {
-                    RoundedRectangle(cornerRadius: CardLayoutConstants.mediaCornerRadius)
-                        .stroke(Color.red, lineWidth: 1)
-                }
-            }
-        )
-        .overlay(alignment: .bottom) {
-            // Page indicators inside photo container
-            PageIndicator(currentPage: currentIndex, pageCount: media.count)
-                .padding(.bottom, 8)
-        }
-    }
-}
-
-struct ReplyCarouselPhotoView: View {
-    let media: LoopMedia
-    let height: CGFloat
-    let onPhotoTap: () -> Void
-    var showDebugOverlay: Bool = false
-    
-    var body: some View {
-        GeometryReader { geometry in
-            CachedAsyncImage(
-                url: URL(string: media.url),
-                targetSize: CGSize(width: geometry.size.width, height: height)
-            ) { image in
-                image
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: geometry.size.width, height: height)
-                    .clipped()
-            } placeholder: {
-                ZStack {
-                    RoundedRectangle(cornerRadius: CardLayoutConstants.mediaCornerRadius)
-                        .fill(Color(.systemGray5))
-                    ProgressView()
-                        .scaleEffect(1.0)
-                }
-                .frame(width: geometry.size.width, height: height)
-            }
-        }
-        .frame(height: height)
-        .clipShape(RoundedRectangle(cornerRadius: CardLayoutConstants.mediaCornerRadius))
-        .overlay(
-            Group {
-                if showDebugOverlay {
-                    RoundedRectangle(cornerRadius: CardLayoutConstants.mediaCornerRadius)
-                        .stroke(Color.red, lineWidth: 1)
-                }
-            }
-        )
-        .onTapGesture {
-            onPhotoTap()
-        }
-    }
 }
 
 #Preview {

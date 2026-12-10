@@ -118,7 +118,7 @@ struct PostContent: View {
         if media.count == 1, let firstMedia = media.first {
             SingleMediaView(
                 media: firstMedia,
-                cornerRadius: CardLayoutConstants.mediaCornerRadius,
+                cornerRadius: InkFrame.photoRadius,
                 transitionNamespace: photoTransition,
                 onPhotoTap: {
                     openPhotoViewer(at: 0)
@@ -128,7 +128,7 @@ struct PostContent: View {
         } else if media.count > 1 {
             MultipleMediaView(
                 media: media,
-                cornerRadius: CardLayoutConstants.mediaCornerRadius,
+                cornerRadius: InkFrame.photoRadius,
                 currentIndex: $currentMediaIndex,
                 transitionNamespace: photoTransition,
                 onPhotoTap: { index in

@@ -2,17 +2,14 @@ import SwiftUI
 
 /// The story a topic post links to, set in ink: the story's photo inside an ink frame, with the headline and the
 /// story's domain in a tab of the frame cut from the photo's bottom leading corner. A big story's photo is 4:3 and any
-/// other's 5:2; a story without a photo is all ink. The ink is black in both appearances, so in dark mode, on a black
-/// page, the card keeps its edge with a hairline. The whole card opens the story.
+/// other's 5:2; a story without a photo is all ink. The whole card opens the story.
 struct NewsLinkCard: View {
     let link: LoopLink
 
     @Environment(\.openURL) private var openURL
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.displayScale) private var displayScale
 
     /// The card and the tab, with the text reversed out of them
-    private static let ink = Color.black
+    private static let ink = InkFrame.ink
     private static let paper = Color.white
 
     private var imageURL: URL? {
@@ -32,7 +29,7 @@ struct NewsLinkCard: View {
     }
 
     var body: some View {
-        let card = RoundedRectangle(cornerRadius: NewsCardMetrics.cornerRadius, style: .continuous)
+        let card = InkFrame.card
         Button {
             if let url = URL(string: link.url) {
                 openURL(url)
@@ -52,10 +49,7 @@ struct NewsLinkCard: View {
             .background(Self.ink)
             .clipShape(card)
             .overlay {
-                // The system's color for thin borders, the feed's divider color, a pixel wide inside the card's edge
-                if colorScheme == .dark {
-                    card.strokeBorder(Color(.separator), lineWidth: 1 / displayScale)
-                }
+                InkFrame.edge
             }
             .contentShape(card)
         }
@@ -106,7 +100,44 @@ struct NewsLinkCard: View {
                     Color(.systemGray5)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: NewsCardMetrics.photoRadius, style: .continuous))
+            .clipShape(InkFrame.photo)
+    }
+}
+
+// MARK: - Ink frame
+
+/// The ink frame a link card sets its photo in, for any photo in a post: the frame's width of ink around the photo at
+/// the card's corner, the photo's corners concentric with the card's, and the card's edge drawn the way the feed draws
+/// its dividers, so on a black page the card still has its edge. Black in both appearances.
+enum InkFrame {
+    static let cornerRadius: CGFloat = 20
+    /// How far a photo sits inside the frame's edge
+    static let width: CGFloat = 8
+    static let photoRadius: CGFloat = cornerRadius - width
+    static let ink = Color.black
+
+    static var card: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    }
+
+    static var photo: RoundedRectangle {
+        RoundedRectangle(cornerRadius: photoRadius, style: .continuous)
+    }
+
+    /// The divider's line, inside the card's edge
+    static var edge: some View {
+        card.strokeBorder(CardLayoutConstants.dividerColor, lineWidth: CardLayoutConstants.dividerHeight)
+    }
+}
+
+extension View {
+    /// Sets a photo, already clipped to `InkFrame.photo`, in an ink frame: it grows by the frame's width on every side
+    func inkFramed() -> some View {
+        padding(InkFrame.width)
+            .background(InkFrame.ink, in: InkFrame.card)
+            .overlay {
+                InkFrame.edge
+            }
     }
 }
 
@@ -115,10 +146,10 @@ struct NewsLinkCard: View {
 /// Every measurement follows from the card's corner and the frame: the photo's corners are concentric with the card's,
 /// and the tab's padding, the tab's corner and the photo's corners where it meets the tab all match them
 private enum NewsCardMetrics {
-    static let cornerRadius: CGFloat = 20
+    static let cornerRadius = InkFrame.cornerRadius
     /// How far the photo sits inside the card
-    static let frame: CGFloat = 8
-    static let photoRadius: CGFloat = cornerRadius - frame
+    static let frame = InkFrame.width
+    static let photoRadius = InkFrame.photoRadius
     /// The tab's room around its text on every side: from the photo's leading and bottom edges, above the headline's
     /// capitals and past the longest line. It is also the tab's corner, so the corner's arc is centered on the corner of
     /// the text's block

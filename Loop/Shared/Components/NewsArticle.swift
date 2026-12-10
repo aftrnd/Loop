@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// A news topic's post as a newspaper article: the publisher's headline in serif, the post's text as the standfirst,
-/// and the story's photo. The header above it names the topic and the source, with the AI mark that says Loop wrote
+/// and the story's photo in an ink frame. The header above it names the topic and the source, with the AI mark that says Loop wrote
 /// the post. The whole article opens the story.
 struct NewsArticle: View {
     /// The post's text, written by Loop from the story
@@ -69,11 +69,11 @@ struct NewsArticle: View {
         .accessibilityAddTraits(.isLink)
     }
 
-    /// The story's photo, gray while it loads. Left under the photo, the gray would show through the clip's
-    /// antialiased corners as a fringe
+    /// The story's photo in an ink frame, as tall overall as the photo was alone, gray while it loads. Left under the
+    /// photo, the gray would show through the clip's antialiased corners as a fringe
     private var photo: some View {
         Color.clear
-            .frame(height: Self.photoHeight)
+            .frame(height: Self.photoHeight - 2 * InkFrame.width)
             .frame(maxWidth: .infinity)
             .overlay {
                 CachedAsyncImage(url: imageURL, trimsEdges: true) { image in
@@ -84,7 +84,8 @@ struct NewsArticle: View {
                     Color(.systemGray5)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: CardLayoutConstants.mediaCornerRadius, style: .continuous))
+            .clipShape(InkFrame.photo)
+            .inkFramed()
     }
 }
 
