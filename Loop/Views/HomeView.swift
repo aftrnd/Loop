@@ -4,7 +4,7 @@ import SwiftUI
 /// Built with atomic components (PostHeader, PostContent, PostActions) + composite (PostCard)
 struct HomeView: View {
     @State private var viewModel = HomeFeedViewModel()
-    /// Pulls to refresh so far; each one rolls the glass across the wordmark
+    /// Pulls to refresh so far; each one sends the glass bubble through the wordmark
     @State private var refreshes = 0
     @Environment(SheetRouter.self) private var sheetRouter
     @Environment(\.scenePhase) private var scenePhase
