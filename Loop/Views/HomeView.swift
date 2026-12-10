@@ -59,7 +59,7 @@ struct HomeView: View {
             viewModel.start()
         }
         // Following topics, on their pages or in Discover, changes which posts Home shows
-        .onChange(of: topicDirectory.followedIds) { _, followed in
+        .onChange(of: topicDirectory.shownTopicIds) { _, followed in
             viewModel.topicFollowsChanged(to: followed)
         }
         .onAppear {

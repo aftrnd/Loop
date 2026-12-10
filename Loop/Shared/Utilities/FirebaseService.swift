@@ -1156,7 +1156,11 @@ class FirebaseService {
             about: data["about"] as? String,
             brief: data["brief"] as? String,
             sources: data["sources"] as? [String] ?? [],
-            order: data["order"] as? Int ?? .max
+            order: data["order"] as? Int ?? .max,
+            section: data["section"] as? String,
+            league: data["league"] as? String,
+            division: data["division"] as? String,
+            followedByDefault: data["followedByDefault"] as? Bool ?? true
         )
     }
     

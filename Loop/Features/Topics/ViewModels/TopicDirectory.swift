@@ -6,7 +6,8 @@ import os
 /// one shows in the others at once.
 ///
 /// What you follow is `followedTopics` on your own profile. An account that has never chosen has no list and follows
-/// every topic, new ones included; its first unfollow saves the whole directory but that topic.
+/// the topics the directory marks as followed by default (every topic but most teams), new ones included; its first
+/// change saves those topics with that one added or taken out.
 @MainActor
 @Observable
 final class TopicDirectory {
@@ -30,7 +31,7 @@ final class TopicDirectory {
     private(set) var topics: [TopicEntry] = []
     private(set) var state: LoadState = .idle
     private(set) var followsState: FollowsState = .unread
-    /// The topics you follow, or nil for every topic: you haven't chosen, or they couldn't be read
+    /// The topics you follow, or nil when you haven't chosen or they couldn't be read
     private(set) var followedIds: Set<String>?
 
     private let logger = Logger(subsystem: "com.nejack.Loop", category: "TopicDirectory")
@@ -41,8 +42,36 @@ final class TopicDirectory {
 
     private init() {}
 
-    func isFollowing(_ topicId: String) -> Bool {
-        followedIds?.contains(topicId) ?? true
+    /// Whether you follow a topic: by your list, or until you choose by the directory's default. Nil until that is
+    /// known; a topic the directory doesn't list, or every topic when it can't be read, counts as followed.
+    func isFollowing(_ topicId: String) -> Bool? {
+        guard followsState != .unread else { return nil }
+        if let followedIds {
+            return followedIds.contains(topicId)
+        }
+        if let entry = topics.first(where: { $0.id == topicId }) {
+            return entry.followedByDefault
+        }
+        return state == .loaded || !topics.isEmpty || isDirectoryFailed ? true : nil
+    }
+
+    /// The topics whose posts Home shows: the ones you follow, or nil for every topic, when that isn't known: you
+    /// haven't chosen and the directory hasn't been read.
+    var shownTopicIds: Set<String>? {
+        if let followedIds {
+            return followedIds
+        }
+        guard !topics.isEmpty else { return nil }
+        return defaultIds
+    }
+
+    /// The topics an account that has never chosen follows
+    private var defaultIds: Set<String> {
+        Set(topics.filter(\.followedByDefault).map(\.id))
+    }
+
+    private var isDirectoryFailed: Bool {
+        if case .failed = state { true } else { false }
     }
 
     // MARK: - Loading
@@ -76,7 +105,9 @@ final class TopicDirectory {
         }
     }
 
-    /// The topics you follow, or nil for every topic, read once for each account.
+    /// Reads the topics you follow once for each account, and the directory too if you haven't chosen, whose defaults
+    /// you then follow. Returns `shownTopicIds`.
+    @discardableResult
     func follows() async -> Set<String>? {
         resetIfAccountChanged()
         if followsState != .read {
@@ -86,7 +117,10 @@ final class TopicDirectory {
             await followsTask?.value
             followsTask = nil
         }
-        return followedIds
+        if followedIds == nil {
+            await loadDirectory()
+        }
+        return shownTopicIds
     }
 
     private func readFollows() async {
@@ -116,19 +150,16 @@ final class TopicDirectory {
 
     /// Follows or unfollows a topic at once, then saves it; if the save fails, it changes back and throws.
     func setFollowing(_ following: Bool, topicId: String) async throws {
-        _ = await follows()
+        await follows()
         guard followsState == .read else { throw TopicDirectoryError.followsUnread }
 
         let base: Set<String>
         if let followedIds {
             base = followedIds
         } else {
-            // Following every topic already
-            guard !following else { return }
-            // The first choice: every topic so far but this one
-            await loadDirectory()
+            // The first choice: the topics followed by default, with this one added or taken out
             guard state == .loaded, !topics.isEmpty else { throw TopicDirectoryError.directoryUnread }
-            base = Set(topics.map(\.id))
+            base = defaultIds
         }
 
         var updated = base

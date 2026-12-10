@@ -13,6 +13,14 @@ struct TopicEntry: Identifiable, Hashable {
     let sources: [String]
     /// Its place in the directory
     let order: Int
+    /// The part of Discover it's listed in, such as Sports; nil in a directory written before sections
+    var section: String? = nil
+    /// The id of the league topic a team plays in, under which Discover lists it; nil for every other topic
+    var league: String? = nil
+    /// A team's division, such as AFC North
+    var division: String? = nil
+    /// Whether an account that has never chosen what to follow follows it: every topic but most teams
+    var followedByDefault = true
 
     var id: String {
         topic.id
@@ -21,6 +29,41 @@ struct TopicEntry: Identifiable, Hashable {
     /// The author id its posts are written under
     var authorId: String {
         "topic_\(topic.id)"
+    }
+}
+
+/// A part of Discover: a section's topics, or a league's teams in one division.
+struct TopicGroup: Identifiable {
+    /// Its header, or nil for topics from a directory written before sections, listed without one
+    let title: String?
+    let entries: [TopicEntry]
+
+    var id: String {
+        title ?? ""
+    }
+
+    /// Discover's sections, in the directory's order of their first topics. Teams are left out: each league lists
+    /// its own.
+    static func sections(of topics: [TopicEntry]) -> [TopicGroup] {
+        grouped(topics.filter { $0.league == nil }, by: \.section)
+    }
+
+    /// A league's teams by division, in the directory's order.
+    static func divisions(of leagueId: String, in topics: [TopicEntry]) -> [TopicGroup] {
+        grouped(topics.filter { $0.league == leagueId }, by: \.division)
+    }
+
+    private static func grouped(_ topics: [TopicEntry], by key: KeyPath<TopicEntry, String?>) -> [TopicGroup] {
+        var titles: [String?] = []
+        var entries: [String?: [TopicEntry]] = [:]
+        for entry in topics {
+            let title = entry[keyPath: key]
+            if entries[title] == nil {
+                titles.append(title)
+            }
+            entries[title, default: []].append(entry)
+        }
+        return titles.map { TopicGroup(title: $0, entries: entries[$0] ?? []) }
     }
 }
 

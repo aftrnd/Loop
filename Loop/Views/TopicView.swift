@@ -69,7 +69,7 @@ struct TopicView: View {
 
     /// Whether the signed-in user follows the topic, nil until it has been read
     private var isFollowing: Bool? {
-        topicDirectory.followsState == .unread ? nil : topicDirectory.isFollowing(page.topic.id)
+        topicDirectory.isFollowing(page.topic.id)
     }
 
     private var isSheetFullyExpanded: Bool {
@@ -271,11 +271,8 @@ struct TopicView: View {
     }
 
     private func loadFollowing() async {
-        _ = await topicDirectory.follows()
-        // Unfollowing while you follow every topic saves the rest of the directory, so it is read ahead
-        if topicDirectory.followedIds == nil {
-            await topicDirectory.loadDirectory()
-        }
+        // With the directory too, when you haven't chosen: its defaults say whether you follow the topic
+        await topicDirectory.follows()
     }
 
     /// Follows or unfollows at once (the directory changes back if the save fails). Taps wait until the state is
