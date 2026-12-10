@@ -3,13 +3,24 @@ import SwiftUI
 
 /// A topic account's avatar: the avatar squircle in the topic's own color with its symbol, a team's mark, or a person
 /// account's initials, in its ink, alike in light and dark mode. Lit at the edge like a profile's avatar, so a deep
-/// color still reads on black. Initials rather than a person's photo, since the account is Loop's, not theirs.
+/// color still reads on black. Initials rather than a person's photo, since the account is Loop's, not theirs. Drawn
+/// with the topic's current look from the directory, whatever look the post carries.
 struct TopicAvatar: View {
-    let topic: LoopTopic
     let size: CGFloat
+    private let given: LoopTopic
+
+    init(topic: LoopTopic, size: CGFloat) {
+        self.given = topic
+        self.size = size
+    }
+
+    private var topic: LoopTopic {
+        TopicDirectory.shared.current(given)
+    }
 
     var body: some View {
-        let colors = colors
+        let topic = topic
+        let colors = palette(of: topic)
         AvatarShape()
             .fill(colors.tile)
             .frame(width: size, height: size)
@@ -36,7 +47,7 @@ struct TopicAvatar: View {
     }
 
     /// The squircle's fill and the symbol's color: the topic's, or ink if they don't parse
-    private var colors: (tile: Color, symbol: Color) {
+    private func palette(of topic: LoopTopic) -> (tile: Color, symbol: Color) {
         guard let color = Color(hex: topic.color), let ink = Color(hex: topic.ink) else {
             return (.primary, Color(.systemBackground))
         }

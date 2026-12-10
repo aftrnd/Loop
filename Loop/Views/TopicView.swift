@@ -2,8 +2,8 @@ import SwiftUI
 import os
 
 /// A topic account's page, opened from one of its posts or from Discover. Topic accounts have no profile document, so
-/// the post or the directory's entry carries everything the card shows until the topic's posts load: the topic's look,
-/// its name and its sources, and a post's photo and time.
+/// the post or the directory's entry carries everything the card shows until the topic's posts load: the topic's look
+/// (the directory's, once it's read), its name and its sources, and a post's photo and time.
 struct TopicPage: Hashable {
     let topic: LoopTopic
     let name: String
@@ -16,7 +16,7 @@ struct TopicPage: Hashable {
 
     init?(loop: Loop) {
         guard let topic = loop.topic else { return nil }
-        self.topic = topic
+        self.topic = TopicDirectory.shared.current(topic)
         self.name = loop.displayAuthorName
         self.authorId = loop.authorId
         self.post = loop

@@ -28,7 +28,11 @@ final class TopicDirectory {
     }
 
     /// Every topic, in the directory's order
-    private(set) var topics: [TopicEntry] = []
+    private(set) var topics: [TopicEntry] = [] {
+        didSet { looks = Dictionary(topics.map { ($0.id, $0.topic) }, uniquingKeysWith: { first, _ in first }) }
+    }
+    /// Each listed topic as the directory draws it now, by id
+    private var looks: [String: LoopTopic] = [:]
     private(set) var state: LoadState = .idle
     private(set) var followsState: FollowsState = .unread
     /// The topics you follow, or nil when you haven't chosen or they couldn't be read
@@ -41,6 +45,12 @@ final class TopicDirectory {
     @ObservationIgnored private var followsTask: Task<Void, Never>?
 
     private init() {}
+
+    /// A topic as the directory draws it now. A post keeps the look its topic had when it was written, so a new color or
+    /// mark reaches older posts through here. The topic as given until the directory is read, or if it isn't listed.
+    func current(_ topic: LoopTopic) -> LoopTopic {
+        looks[topic.id] ?? topic
+    }
 
     /// Whether you follow a topic: by your list, or until you choose by the directory's default. Nil until that is
     /// known; a topic the directory doesn't list, or every topic when it can't be read, counts as followed.

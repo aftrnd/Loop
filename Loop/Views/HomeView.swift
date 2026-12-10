@@ -58,6 +58,10 @@ struct HomeView: View {
         .task {
             viewModel.start()
         }
+        // For every topic's current look: posts carry the one they were written with
+        .task {
+            await topicDirectory.loadDirectory()
+        }
         // Following topics, on their pages or in Discover, changes which posts Home shows
         .onChange(of: topicDirectory.shownTopicIds) { _, followed in
             viewModel.topicFollowsChanged(to: followed)
