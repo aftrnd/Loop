@@ -35,6 +35,7 @@ struct PostActions: View {
     /// divider below the post
     @State private var bursts: [LikeBurst] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     
     init(
         isLiked: Bool,
@@ -60,20 +61,25 @@ struct PostActions: View {
     
     // MARK: - Body
     var body: some View {
-        HStack(alignment: .center, spacing: CardLayoutConstants.actionButtonSpacing) {
+        HStack(alignment: .center, spacing: 0) {
             // Like button
             likeButton
-            
+                .padding(.trailing, space(after: "heart", count: likeCount, before: symbol(after: .like)))
+                .contentShape(Rectangle())
+
             // Comment button
             if let onComment = onComment {
                 commentButton(action: onComment)
+                    .padding(.trailing, space(after: commentSymbol, count: commentCount, before: symbol(after: .comment)))
+                    .contentShape(Rectangle())
             }
-            
+
             // Share button
             if let onShare = onShare {
                 shareButton(action: onShare)
+                    .contentShape(Rectangle())
             }
-            
+
             Spacer()
             
             // Menu (delete)
@@ -105,7 +111,7 @@ struct PostActions: View {
                 LikeHeart(isLiked: tappedLike ?? isLiked, pop: pop, isGentle: reduceMotion, bursts: bursts)
 
                 if likeCount > 0 {
-                    Text(likeCount > 99 ? "99+" : "\(likeCount)")
+                    Text(Self.countLabel(likeCount))
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .monospacedDigit()
@@ -114,8 +120,6 @@ struct PostActions: View {
             }
         }
         .buttonStyle(LikeButtonStyle())
-        .frame(minWidth: CardLayoutConstants.actionButtonWidth, alignment: .leading)
-        .contentShape(Rectangle())
         .onChange(of: isLiked) {
             tappedLike = nil
         }
@@ -130,12 +134,12 @@ struct PostActions: View {
             action()
         }) {
             HStack(spacing: 4) {
-                Image(systemName: isReplyPreview ? "arrowshape.turn.up.left" : "bubble.left")
+                Image(systemName: commentSymbol)
                     .font(.system(size: CardLayoutConstants.actionButtonIconSize, weight: .medium))
                     .foregroundColor(.secondary)
                 
                 if commentCount > 0 {
-                    Text(commentCount > 99 ? "99+" : "\(commentCount)")
+                    Text(Self.countLabel(commentCount))
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .monospacedDigit()
@@ -144,8 +148,6 @@ struct PostActions: View {
             }
         }
         .buttonStyle(.pressable)
-        .frame(minWidth: CardLayoutConstants.actionButtonWidth, alignment: .leading)
-        .contentShape(Rectangle())
     }
     
     private func shareButton(action: @escaping () -> Void) -> some View {
@@ -161,8 +163,6 @@ struct PostActions: View {
                 .foregroundColor(.secondary)
         }
         .buttonStyle(.pressable)
-        .frame(minWidth: CardLayoutConstants.actionButtonWidth, alignment: .leading)
-        .contentShape(Rectangle())
     }
     
     private func menuButton(onDelete: @escaping () -> Void) -> some View {
@@ -183,6 +183,57 @@ struct PostActions: View {
         .contentShape(Rectangle())
     }
     
+    // MARK: - Spacing
+
+    private enum Action {
+        case like, comment
+    }
+
+    private var commentSymbol: String {
+        isReplyPreview ? "arrowshape.turn.up.left" : "bubble.left"
+    }
+
+    private static func countLabel(_ count: Int) -> String {
+        count > 99 ? "99+" : "\(count)"
+    }
+
+    /// The symbol of the button after `action`'s, if there is one
+    private func symbol(after action: Action) -> String? {
+        switch action {
+        case .like: onComment != nil ? commentSymbol : (onShare != nil ? "paperplane" : nil)
+        case .comment: onShare != nil ? "paperplane" : nil
+        }
+    }
+
+    /// The space after a button, so the next button's symbol visibly starts the feed's part spacing after this one
+    /// visibly ends: after its symbol's ink, or its count's when it shows one. A count that rolls over can move the
+    /// next button a point or two, along with the roll.
+    private func space(after symbol: String, count: Int, before next: String?) -> CGFloat {
+        guard let next else { return 0 }
+        let end = count > 0
+            ? countFont.trailingSideBearing(of: Self.countLabel(count))
+            : Self.bearings(of: symbol).trailing
+        return CardLayoutConstants.partSpacing - end - Self.bearings(of: next).leading
+    }
+
+    /// The face the counts are set in: the caption, rounded under the app's root, with its digits all one width
+    private var countFont: UIFont {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        let font = UIFont.roundedSystemFont(.caption1, weight: .regular, compatibleWith: traits)
+        let tabular = font.fontDescriptor.addingAttributes([.featureSettings: [[
+            UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
+            UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector
+        ]]])
+        return UIFont(descriptor: tabular, size: font.pointSize)
+    }
+
+    /// How far a symbol's ink sits inside its frame's leading and trailing edges, at the buttons' size and weight
+    private static func bearings(of symbol: String) -> (leading: CGFloat, trailing: CGFloat) {
+        guard let ink = SymbolInk.measure(symbol, pointSize: CardLayoutConstants.actionButtonIconSize, weight: .medium)
+        else { return (0, 0) }
+        return (ink.box.minX, ink.frame.width - ink.box.maxX)
+    }
+
     // MARK: - Like
 
     /// Fills or empties the heart at once, with its pop and its feel, then likes. Hearts fly only for a like, and not

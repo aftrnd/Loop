@@ -56,8 +56,6 @@ enum CardLayoutConstants {
 
     // MARK: - Action Buttons
     static let actionButtonIconSize: CGFloat = 18
-    static let actionButtonSpacing: CGFloat = 0 // No spacing between button frames (they have internal spacing)
-    static let actionButtonWidth: CGFloat = 50 // Standard width for each action button (with counts)
     /// How far inside the top and bottom of the action row the symbols visibly start and end. Measured on the
     /// iOS 27 simulator at 3x: the comment and share symbols draw 5 px inside their 22pt row
     static let actionIconInset: CGFloat = 5.0 / 3
