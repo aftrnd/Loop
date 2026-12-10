@@ -4,11 +4,11 @@ import UIKit
 // MARK: - Particle
 
 /// One small heart in a like burst. It grows out of the like button's heart and is thrown out; light as it is, the air
-/// slows it at once, so the burst opens wide in a tenth of a second and the hearts then drift down. Some fade out in the
-/// air. The rest come down onto the shelf below (the divider under the post): over it, a heart lands upright, squashes
-/// against it, hops once, squashes again lighter, and fades shrinking into the line as soon as it is still; past the
-/// shelf's end it falls by and fades on the way down. Its motion is a closed-form function of time, so nothing is
-/// stored per frame.
+/// slows it at once, so the burst opens wide in a tenth of a second and the hearts then drift down. None fades in the
+/// air. Over the shelf below (the divider under the post), a heart lands upright, squashes against it, hops once,
+/// squashes again lighter, and fades shrinking into the line as soon as it is still; past the shelf's end it falls by
+/// and fades once it has passed the line. Its motion is a closed-form function of time, so nothing is stored per
+/// frame.
 struct HeartParticle {
     /// Its direction as it leaves the heart, from straight up, positive to the right
     let launchAngle: Angle
@@ -16,8 +16,6 @@ struct HeartParticle {
     let launchSpeed: CGFloat
     /// Its tilt as it leaves the heart. It turns at a steady rate and comes down upright
     let launchTilt: Angle
-    /// For a heart that fades out in the air, the share of its flight it is gone by; nil for one that comes down
-    let airShare: Double?
 
     /// Points per second squared, and the air's drag per second: a heart falls at most `gravity / drag`, 240 points a
     /// second, and comes down onto the divider about a third of a second after it leaves
@@ -106,7 +104,7 @@ struct HeartParticle {
             landing: landing,
             landingX: landingX,
             rest: rest,
-            lands: airShare == nil && shelf.map { ($0.minX - halfWidth)...($0.maxX + halfWidth) ~= landingX } == true
+            lands: shelf.map { ($0.minX - halfWidth)...($0.maxX + halfWidth) ~= landingX } == true
         )
     }
 
@@ -135,12 +133,10 @@ struct HeartParticle {
                 opacity: 1,
                 scale: Self.emergeScale + (1 - Self.emergeScale) * CGFloat(1 - (1 - emerged) * (1 - emerged))
             )
-            // When it is gone, if it doesn't land: in the air, past the shelf's end a moment after it falls by, or with
-            // no shelf back at the heart's height
+            // When it is gone, if it doesn't land: past the shelf's end a moment after it falls by, or with no shelf
+            // back at the heart's height
             let fading: Double
-            if let airShare {
-                fading = (time - Double(landing) * airShare + Self.fadeDuration) / Self.fadeDuration
-            } else if shelf == nil {
+            if shelf == nil {
                 fading = Double((t - apexTime) / (landing - apexTime))
             } else {
                 fading = (time - Double(landing)) / Self.fadeDuration
@@ -198,22 +194,23 @@ struct LikeBurst: Identifiable {
     static let ringRadii: ClosedRange<CGFloat> = 9...17
     static let ringWidth: CGFloat = 2
 
-    /// Seven hearts alike in size, thrown out evenly to both sides. Two, 16 degrees either side of straight up, fall
-    /// past the heart's sides and land on the line under it, mirrored, 11pt either side of its center (in the feed the
-    /// divider starts 9pt left of it, so that is as wide as both can land). The other five are spray: one straight up,
-    /// gone at the top of its rise, and four wide, at 36 and 58 degrees, gone on the way down. Each leans the way it
-    /// flies, and a little jitter keeps any two bursts from matching. At 400 points a second the highest rises 16.5pt,
-    /// its ink 20.7pt above the heart's center, clear of the descenders of the post's last line, 22pt above it.
+    /// Six hearts alike in size, thrown out at once in mirrored pairs at 12, 40 and 68 degrees either side of straight
+    /// up, the wider the faster (410, 480 and 540 points a second), so the tops of their arcs make an even dome (16.5,
+    /// 14.5 and 5.6pt up). The highest's ink stays 21pt above the heart's center, clear of the descenders of the post's
+    /// last line, 22pt above it. None fades in the air. In the feed the heart sits 22pt from the screen's left edge and
+    /// the divider starts 10pt in: the inner pair lands on the line 8pt either side of the heart's center, the others
+    /// on the right land 30 and 46pt along it, about as far apart again, and the wide two on the left leave the screen
+    /// sideways while still above the heart, so none falls past the line's end in sight. Each leans the way it flies,
+    /// and a little jitter (worked through at its extremes) keeps any two bursts from matching.
     static func make(at startDate: Date = .now) -> LikeBurst {
-        let lanes: [(angle: Double, gone: ClosedRange<Double>?)] = [
-            (-58, 0.55...0.75), (-36, 0.6...0.8), (-16, nil), (0, 0.3...0.4), (16, nil), (36, 0.6...0.8), (58, 0.55...0.75),
+        let lanes: [(angle: Double, speed: CGFloat)] = [
+            (-68, 540), (-40, 480), (-12, 410), (12, 410), (40, 480), (68, 540),
         ]
         let particles = lanes.map { lane in
             HeartParticle(
                 launchAngle: .degrees(lane.angle + .random(in: -1.5...1.5)),
-                launchSpeed: 400 * .random(in: 0.96...1.04),
-                launchTilt: .degrees(0.6 * lane.angle + .random(in: -4...4)),
-                airShare: lane.gone.map { .random(in: $0) }
+                launchSpeed: lane.speed * .random(in: 0.98...1.02),
+                launchTilt: .degrees(0.6 * lane.angle + .random(in: -4...4))
             )
         }
         return LikeBurst(startDate: startDate, particles: particles)
