@@ -198,6 +198,9 @@ struct ChatsListView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            // Rows fade out softly under the toolbar. Left automatic, iOS 27.2 draws the hard style here: a dividing
+            // line with the rows cut off and frosted above it
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .listSectionSeparator(.hidden)
             .scrollIndicators(.hidden)
             .contentMargins(.top, AppConstants.Layout.listContentTopMargin)
