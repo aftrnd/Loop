@@ -27,9 +27,10 @@ struct PostActions: View {
     let showDebugOverlay: Bool
     
     // Animation state
-    @State private var heartScale: CGFloat = 1.0
-    @State private var heartRotation: Double = 0
-    @State private var heartAnimation: Task<Void, Never>?
+    /// The last like or unlike, which the heart pops or gives for
+    @State private var pop = LikePop(count: 0, isLike: true)
+    /// The heart's state from a tap until the post's own catches up, so it fills the instant it's tapped
+    @State private var tappedLike: Bool?
     /// Hearts flying out of the like button. The feed row draws them (`likeBurstLayer()`), so they can land on the
     /// divider below the post
     @State private var bursts: [LikeBurst] = []
@@ -97,27 +98,12 @@ struct PostActions: View {
     // MARK: - Subviews
     
     private var likeButton: some View {
-        Button(action: {
-            // Trigger animation
-            triggerHeartAnimation()
-            
-            // Haptic feedback
-            let impactFeedback = UIImpactFeedbackGenerator(style: .medium)
-            impactFeedback.impactOccurred()
-            
-            // Action
-            onLike()
-        }) {
+        Button {
+            like()
+        } label: {
             HStack(spacing: 4) {
-                Image(systemName: isLiked ? "heart.fill" : "heart")
-                    .font(.system(size: CardLayoutConstants.actionButtonIconSize, weight: .medium))
-                    .foregroundColor(isLiked ? .red : .secondary)
-                    .contentTransition(.symbolEffect(.replace))
-                    .scaleEffect(heartScale)
-                    .rotationEffect(.degrees(heartRotation))
-                    // The bursts start from the heart's own frame, outside its pop
-                    .likeBurstSource(bursts)
-                
+                LikeHeart(isLiked: tappedLike ?? isLiked, pop: pop, isGentle: reduceMotion, bursts: bursts)
+
                 if likeCount > 0 {
                     Text(likeCount > 99 ? "99+" : "\(likeCount)")
                         .font(.caption)
@@ -127,9 +113,12 @@ struct PostActions: View {
                 }
             }
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(LikeButtonStyle())
         .frame(minWidth: CardLayoutConstants.actionButtonWidth, alignment: .leading)
         .contentShape(Rectangle())
+        .onChange(of: isLiked) {
+            tappedLike = nil
+        }
     }
     
     private func commentButton(action: @escaping () -> Void) -> some View {
@@ -194,38 +183,81 @@ struct PostActions: View {
         .contentShape(Rectangle())
     }
     
-    // MARK: - Animation
-    
-    private func triggerHeartAnimation() {
-        heartAnimation?.cancel()
-        
-        // Scale up and tilt
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.5)) {
-            heartScale = 1.5
-        }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
-            heartRotation = 12
-        }
-        
-        // Hearts fly only for a like (isLiked is still the state before this tap), and not with Reduce Motion on
-        if !isLiked && !reduceMotion {
-            let burst = LikeBurst.make()
-            bursts.append(burst)
-            Task {
-                try? await Task.sleep(for: .seconds(LikeBurst.duration))
-                bursts.removeAll { $0.id == burst.id }
+    // MARK: - Like
+
+    /// Fills or empties the heart at once, with its pop and its feel, then likes. Hearts fly only for a like, and not
+    /// with Reduce Motion on
+    private func like() {
+        let isLike = !(tappedLike ?? isLiked)
+        tappedLike = isLike
+        pop = LikePop(count: pop.count + 1, isLike: isLike)
+        if isLike {
+            LikeHaptics.liked()
+            if !reduceMotion {
+                let burst = LikeBurst.make()
+                bursts.append(burst)
+                Task {
+                    try? await Task.sleep(for: .seconds(LikeBurst.duration))
+                    bursts.removeAll { $0.id == burst.id }
+                }
             }
+        } else {
+            LikeHaptics.unliked()
         }
-        
-        // Settle back after a beat
-        heartAnimation = Task {
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) {
-                heartScale = 1.0
-                heartRotation = 0
+        onLike()
+    }
+}
+
+// MARK: - Heart
+
+/// A like or an unlike, counted so each one plays
+private struct LikePop: Equatable {
+    let count: Int
+    let isLike: Bool
+}
+
+private extension EnvironmentValues {
+    @Entry var isLikePressed = false
+}
+
+/// Hands the press to the heart alone, so the count beside it stays put
+private struct LikeButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .environment(\.isLikePressed, configuration.isPressed)
+    }
+}
+
+/// The like button's heart. It sinks under a finger the moment it touches; a like fills it red at once and it pops
+/// past its size and springs back, straight up and down; an unlike empties it and it gives a little. With Reduce
+/// Motion the pop is smaller.
+private struct LikeHeart: View {
+    let isLiked: Bool
+    let pop: LikePop
+    let isGentle: Bool
+    let bursts: [LikeBurst]
+
+    @Environment(\.isLikePressed) private var isPressed
+
+    var body: some View {
+        Image(systemName: isLiked ? "heart.fill" : "heart")
+            .font(.system(size: CardLayoutConstants.actionButtonIconSize, weight: .medium))
+            .foregroundStyle(isLiked ? Color.red : Color.secondary)
+            // Filled the instant it's liked, not faded in with the count's roll; the pop is the motion
+            .contentTransition(.identity)
+            .transaction { $0.animation = nil }
+            .scaleEffect(isPressed ? 0.8 : 1)
+            .animation(.spring(response: 0.2, dampingFraction: 0.6), value: isPressed)
+            .keyframeAnimator(initialValue: 1.0, trigger: pop) { content, scale in
+                content.scaleEffect(scale)
+            } keyframes: { _ in
+                KeyframeTrack {
+                    CubicKeyframe(pop.isLike ? (isGentle ? 1.1 : 1.25) : 0.85, duration: pop.isLike ? 0.09 : 0.08)
+                    SpringKeyframe(1.0, duration: 0.35, spring: pop.isLike ? .bouncy(duration: 0.3) : .snappy)
+                }
             }
-        }
+            // The bursts start from the heart's own frame, outside its press and pop
+            .likeBurstSource(bursts)
     }
 }
 
