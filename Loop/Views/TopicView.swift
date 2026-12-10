@@ -449,7 +449,7 @@ private struct TopicStoryLink: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    // The serif is set as a fixed size, as in TopicStory, so it scales with Dynamic Type itself
+    // The serif is set as a fixed size, as in NewsArticle, so it scales with Dynamic Type itself
     @ScaledMetric(relativeTo: .headline) private var serifSize: CGFloat = 17
 
     var body: some View {
