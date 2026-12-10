@@ -437,7 +437,8 @@ private struct TopicSourcesLine: View {
 }
 
 /// The headline of the story whose photo is showing, which changes as the photos are swiped and opens the
-/// story. Set as the topic's posts set their headlines: New York for news topics, the link card's headline for the
+/// story, with the icon for a link that leaves the app after its last word, or after an ellipsis when the headline is
+/// cut short. Set as the topic's posts set their headlines: New York for news topics, the link card's headline for the
 /// rest. It always takes two lines, so the card is as tall whatever the headline.
 private struct TopicStoryLink: View {
     let page: TopicPage
@@ -456,29 +457,30 @@ private struct TopicStoryLink: View {
             ? UIFont.serifSystemFont(ofSize: serifSize, weight: .semibold)
             : UIFont.roundedSystemFont(.headline, weight: .semibold, compatibleWith: traits)
         let title = photo?.title ?? ""
-        // An arrow for a link that leaves the app, quieter than the headline, as on the feed's link cards
-        let arrow = Text.outboundArrow(after: font, weight: .semibold).foregroundStyle(.white.opacity(0.6))
         Button {
             if let url = photo?.articleURL {
                 openURL(url)
             }
         } label: {
-            // Changes with the photo as the credit does: the old headline fades out, then the new one in
-            ZStack(alignment: .topLeading) {
-                styled(Text("\(Text(title))  \(arrow)"))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(2, reservesSpace: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // Its ink starts where the name's does, whatever its first letter
-                    .offset(x: -font.leadingSideBearing(of: title))
-                    .id(photo)
-                    .transition(.asymmetric(
-                        insertion: .opacity.animation(.easeOut(duration: 0.5).delay(0.7)),
-                        removal: .opacity.animation(.easeIn(duration: 0.5))
-                    ))
-            }
-            .contentShape(Rectangle())
+            // Two lines of its type, which the headline is set in
+            styled(Text(verbatim: " "))
+                .lineLimit(2, reservesSpace: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .hidden()
+                .overlay(alignment: .topLeading) {
+                    // Changes with the photo as the credit does: the old headline fades out, then the new one in
+                    ZStack(alignment: .topLeading) {
+                        TopicHeadline(title: title, styled: styled)
+                            // Its ink starts where the name's does, whatever its first letter
+                            .offset(x: -font.leadingSideBearing(of: title))
+                            .id(photo)
+                            .transition(.asymmetric(
+                                insertion: .opacity.animation(.easeOut(duration: 0.5).delay(0.7)),
+                                removal: .opacity.animation(.easeIn(duration: 0.5))
+                            ))
+                    }
+                }
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle(pressedScale: 0.98))
         .opacity(photo == nil ? 0 : 1)
@@ -496,6 +498,43 @@ private struct TopicStoryLink: View {
         page.topic.isArticle
             ? text.font(.system(size: serifSize, weight: .semibold)).fontDesign(.serif)
             : text.font(.headline)
+    }
+}
+
+/// A headline with the icon for a link that leaves the app after its last word, or, when that won't fit in the two
+/// lines it is given, cut short at a word with an ellipsis and the icon after that, so the icon always ends the text.
+private struct TopicHeadline: View {
+    let title: String
+    let styled: (Text) -> Text
+
+    var body: some View {
+        let cuts = Self.cuts(of: title)
+        // The first that fits in the height it is given
+        ViewThatFits(in: .vertical) {
+            ForEach(Array(cuts.enumerated()), id: \.offset) { index, text in
+                // Joined to the last word, so the icon never starts a line by itself
+                styled(Text("\(text)\u{00A0}\u{00A0}\(Text(Image(systemName: LinkIcon.symbol)).foregroundStyle(.white.opacity(0.6)))"))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.leading)
+                    // The last, a single word, in two lines whatever it takes, cut short by the system if it must
+                    .lineLimit(index == cuts.count - 1 ? 2 : nil)
+            }
+        }
+    }
+
+    /// The headline whole, then a word shorter at a time, each but the whole one ending in an ellipsis, without the
+    /// comma, colon or dash the cut left at its end
+    static func cuts(of title: String) -> [String] {
+        let words = title.split(separator: " ")
+        let trailing = CharacterSet.whitespaces.union(CharacterSet(charactersIn: ",;:-\u{2013}\u{2014}"))
+        var cuts = [title]
+        for count in stride(from: words.count - 1, through: 1, by: -1) {
+            let text = words.prefix(count).joined(separator: " ").trimmingCharacters(in: trailing)
+            if !text.isEmpty {
+                cuts.append(text + "\u{2026}")
+            }
+        }
+        return cuts
     }
 }
 

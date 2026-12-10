@@ -281,7 +281,7 @@ enum SymbolInk {
     }
 }
 
-extension Font.Weight {
+private extension Font.Weight {
     init(_ weight: UIImage.SymbolWeight) {
         self = switch weight {
         case .ultraLight: .ultraLight
