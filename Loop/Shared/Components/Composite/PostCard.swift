@@ -152,14 +152,13 @@ struct PostCard: View {
             
             // Content - animates shift when replies appear
             Group {
-                if let link = loop.link, loop.topic?.isArticle == true {
-                    // News topics read as a newspaper article, the post's text as its standfirst
-                    NewsArticle(standfirst: loop.content, link: link)
+                if let link = loop.link {
+                    // A topic's post is about a story: news topics read as an article, the rest as the post's text
+                    TopicStory(text: loop.content, link: link, isArticle: loop.topic?.isArticle == true)
                 } else {
                     PostContent(
                         text: loop.content,
                         media: loop.media,
-                        link: loop.link,
                         showDebugOverlay: showDebugOverlays
                     )
                 }
