@@ -2,10 +2,10 @@ import SwiftUI
 
 // MARK: - Particle
 
-/// One small heart in a like burst. It pops out of the like button's heart, arcs over and lands upright on the
-/// shelf below (the divider under the post), squashes against it, hops once, squashes again lighter, and fades
-/// shrinking into the line soon after it is still. Its motion is a closed-form function of time, so nothing is stored
-/// per frame.
+/// One small heart in a like burst. It pops out of the like button's heart and arcs over. Some fade out in the air;
+/// the rest land upright on the shelf below (the divider under the post), squash against it, hop once, squash again
+/// lighter, and fade shrinking into the line as soon as they are still. Its motion is a closed-form function of
+/// time, so nothing is stored per frame.
 struct HeartParticle {
     /// Where it comes to rest, across from the heart's center
     let landingOffset: CGFloat
@@ -13,6 +13,8 @@ struct HeartParticle {
     let apexHeight: CGFloat
     /// Its tilt as it leaves the heart. It turns at a steady rate and lands upright
     let launchTilt: Angle
+    /// For a heart that fades out in the air, the share of its flight it is gone by; nil for one that lands
+    let airShare: Double?
 
     /// Points per second squared: a heart takes about a third of a second to arc over and come down onto the divider
     static let gravity: CGFloat = 1600
@@ -22,10 +24,10 @@ struct HeartParticle {
     /// of the first landing. The second, slower landing squashes it by the restitution's share of that
     static let contact: Double = 0.05
     static let squashDepth: CGFloat = 0.22
-    /// How long a heart sits still on the line before it fades, and how long it takes to go, shrinking to
-    /// `fadedScale` of its size into the line
-    static let hold: Double = 0.12
-    static let fadeDuration: Double = 0.2
+    /// How long a landed heart sits still on the line before it fades: just long enough to see it there. And how long
+    /// any heart takes to fade, shrinking to `fadedScale` of its size (into the line, for one that landed)
+    static let hold: Double = 0.08
+    static let fadeDuration: Double = 0.16
     static let fadedScale: CGFloat = 0.5
 
     struct Pose {
@@ -60,14 +62,21 @@ struct HeartParticle {
 
         if t < landing {
             let progress = t / landing
-            return Pose(
+            var pose = Pose(
                 position: CGPoint(x: origin.x + (landingX - origin.x) * progress, y: origin.y - g * rise * t + g * t * t / 2),
                 tilt: launchTilt * Double(1 - progress),
                 opacity: shelf == nil ? Double(min(1, (landing - t) / (landing - rise))) : 1
             )
+            if let airShare {
+                let gone = Double(landing) * airShare
+                let fading = min(1, max(0, (time - gone + Self.fadeDuration) / Self.fadeDuration))
+                pose.opacity = min(pose.opacity, 1 - fading)
+                pose.scale = 1 - (1 - Self.fadedScale) * CGFloat(fading * fading)
+            }
+            return pose
         }
 
-        guard shelf != nil else {
+        guard shelf != nil, airShare == nil else {
             return Pose(position: CGPoint(x: landingX, y: origin.y), tilt: .zero, opacity: 0)
         }
 
@@ -109,23 +118,24 @@ struct LikeBurst: Identifiable {
     let startDate: Date
     let particles: [HeartParticle]
 
-    /// Long enough for the last heart to land, hop, sit and fade where the divider sits furthest below the heart
-    /// that posts have (0.92 seconds with it 25pt below in the feed), so no heart is cut off
+    /// Long enough for the last heart to land, hop, sit and fade wherever a post's divider sits below its heart (about
+    /// 0.8 seconds with it 25pt below in the feed), so no heart is cut off
     static let duration: Double = 1.0
 
-    /// Seven hearts alike, landing evenly 14pt apart from just left of the heart to past the comment button, the side
-    /// the post's actions and the divider extend to. Each arcs a point higher than the one before, from 10 to 16pt
-    /// above the heart's center, so they land, and fade, in order from left to right; each leaves leaning the way it
-    /// travels. Even the highest (its ink 4.15pt above its center) stays clear of the descenders of the post's last
-    /// line, which end 22pt above the heart's center.
+    /// Seven hearts alike in size, sent out unevenly: spread from just left of the heart to past the comment button,
+    /// the side the post's actions and the divider extend to, each arcing 8 to 16pt above the heart's center at its
+    /// own tilt. Three, picked at random, fade out in the air before they come down; the rest land. Even the highest
+    /// (its ink 4.15pt above its center) stays clear of the descenders of the post's last line, which end 22pt above
+    /// the heart's center.
     static func make(at startDate: Date = .now) -> LikeBurst {
         let count = 7
+        let fadesInAir = Set((0..<count).shuffled().prefix(3))
         let particles = (0..<count).map { index in
-            let share = CGFloat(index) / CGFloat(count - 1)
-            return HeartParticle(
-                landingOffset: -6 + 84 * share,
-                apexHeight: 10 + 6 * share,
-                launchTilt: .degrees(-24 + 48 * share)
+            HeartParticle(
+                landingOffset: -6 + 84 * CGFloat(index) / CGFloat(count - 1) + .random(in: -6...6),
+                apexHeight: .random(in: 8...16),
+                launchTilt: .degrees(.random(in: -40...40)),
+                airShare: fadesInAir.contains(index) ? .random(in: 0.6...0.85) : nil
             )
         }
         return LikeBurst(startDate: startDate, particles: particles)
