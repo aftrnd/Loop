@@ -35,9 +35,9 @@ struct NewsArticle: View {
             // The post's part spacing between every part, from where one visibly ends to where the next starts. The
             // article visibly starts at the headline's capitals and ends at the credit's baseline
             BaselineSpacedVStack(spacing: CardLayoutConstants.partSpacing) {
-                // The headline and its standfirst are one part, as in a newspaper: the standfirst starts where the
-                // headline's next line would, its capitals one headline line below the last baseline
-                BaselineSpacedVStack(spacing: headlineFont.lineHeight - headlineFont.capHeight) {
+                // A headline almost always has descenders on its last line, and at this size they reach well into the
+                // gap below, so the standfirst starts the part spacing below where they end, not below the baseline
+                BaselineSpacedVStack(spacing: CardLayoutConstants.partSpacing - headlineFont.descender) {
                     Text(link.title)
                         .font(.system(size: headlineSize, weight: .bold))
                         .fontDesign(.serif)
