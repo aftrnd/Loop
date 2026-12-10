@@ -18,6 +18,10 @@ struct NewsArticle: View {
 
     private static let photoHeight: CGFloat = 200
 
+    private var headlineFont: UIFont {
+        UIFont.serifSystemFont(ofSize: headlineSize, weight: .bold)
+    }
+
     private var imageURL: URL? {
         link.imageURL.flatMap { URL(string: $0) }
     }
@@ -31,22 +35,26 @@ struct NewsArticle: View {
             // The post's part spacing between every part, from where one visibly ends to where the next starts. The
             // article visibly starts at the headline's capitals and ends at the credit's baseline
             BaselineSpacedVStack(spacing: CardLayoutConstants.partSpacing) {
-                Text(link.title)
-                    .font(.system(size: headlineSize, weight: .bold))
-                    .fontDesign(.serif)
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .visibleTopAtCapHeight(of: UIFont.serifSystemFont(ofSize: headlineSize, weight: .bold))
-                Text(standfirst)
-                    .font(.system(size: standfirstSize))
-                    .fontDesign(.serif)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .visibleTopAtCapHeight(of: UIFont.serifSystemFont(ofSize: standfirstSize, weight: .regular))
+                // The headline and its standfirst are one part, as in a newspaper: the standfirst starts where the
+                // headline's next line would, its capitals one headline line below the last baseline
+                BaselineSpacedVStack(spacing: headlineFont.lineHeight - headlineFont.capHeight) {
+                    Text(link.title)
+                        .font(.system(size: headlineSize, weight: .bold))
+                        .fontDesign(.serif)
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .visibleTopAtCapHeight(of: headlineFont)
+                    Text(standfirst)
+                        .font(.system(size: standfirstSize))
+                        .fontDesign(.serif)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .visibleTopAtCapHeight(of: UIFont.serifSystemFont(ofSize: standfirstSize, weight: .regular))
+                }
                 if imageURL != nil {
                     photo
                 }
