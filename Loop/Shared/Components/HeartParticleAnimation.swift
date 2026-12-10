@@ -3,31 +3,45 @@ import SwiftUI
 // MARK: - Particle
 
 /// One small heart in a like burst. It pops out of the like button's heart, arcs over and lands upright on the
-/// shelf below (the divider under the post), hops once and sits there until the burst fades. Its motion is a
-/// closed-form function of time, so nothing is stored per frame.
+/// shelf below (the divider under the post), squashes against it, hops once, squashes again lighter, and fades
+/// shrinking into the line soon after it is still. Its motion is a closed-form function of time, so nothing is stored
+/// per frame.
 struct HeartParticle {
     /// Where it comes to rest, across from the heart's center
     let landingOffset: CGFloat
     /// How far its arc rises above the heart's center
     let apexHeight: CGFloat
-    let scale: CGFloat
     /// Its tilt as it leaves the heart. It turns at a steady rate and lands upright
     let launchTilt: Angle
 
-    /// Points per second squared: a heart takes about half a second to arc over and come down onto the divider
-    static let gravity: CGFloat = 1100
+    /// Points per second squared: a heart takes about a third of a second to arc over and come down onto the divider
+    static let gravity: CGFloat = 1600
     /// The share of its landing speed a heart keeps for its one hop
     static let restitution: CGFloat = 0.3
+    /// How long a heart presses into the line each time it lands, and how much shorter it gets at the deepest point
+    /// of the first landing. The second, slower landing squashes it by the restitution's share of that
+    static let contact: Double = 0.05
+    static let squashDepth: CGFloat = 0.22
+    /// How long a heart sits still on the line before it fades, and how long it takes to go, shrinking to
+    /// `fadedScale` of its size into the line
+    static let hold: Double = 0.12
+    static let fadeDuration: Double = 0.2
+    static let fadedScale: CGFloat = 0.5
 
     struct Pose {
         var position: CGPoint
         var tilt: Angle
         var opacity: Double
+        /// Its height over its resting height, about the bottom of its ink; its width grows by the square root of the
+        /// inverse, so a squashed heart spreads along the line
+        var squash: CGFloat = 1
+        /// Its size, about the bottom of its ink
+        var scale: CGFloat = 1
     }
 
     /// Its pose `time` seconds into a burst from `origin`. With a shelf, it lands with the bottom of its ink on the
-    /// shelf's top edge; `inkBelowCenter` is how far the heart's ink reaches below its center at full size. With
-    /// no shelf it fades out on the way down, gone by the time it is back at the heart's height.
+    /// shelf's top edge; `inkBelowCenter` is how far the heart's ink reaches below its center. With no shelf it fades
+    /// out on the way down, gone by the time it is back at the heart's height.
     func pose(at time: Double, from origin: CGPoint, shelf: CGRect?, inkBelowCenter: CGFloat, halfWidth: CGFloat) -> Pose {
         let g = Self.gravity
         let t = CGFloat(time)
@@ -35,10 +49,10 @@ struct HeartParticle {
         // Where it lands, kept on the shelf's length
         var landingX = origin.x + landingOffset
         if let shelf {
-            landingX = min(max(landingX, shelf.minX + halfWidth * scale), shelf.maxX - halfWidth * scale)
+            landingX = min(max(landingX, shelf.minX + halfWidth), shelf.maxX - halfWidth)
         }
         // How far below the heart's center its own center comes to rest
-        let rest = shelf.map { $0.minY - inkBelowCenter * scale - origin.y } ?? 0
+        let rest = shelf.map { $0.minY - inkBelowCenter - origin.y } ?? 0
 
         let rise = sqrt(2 * apexHeight / g)
         let fall = sqrt(2 * (apexHeight + rest) / g)
@@ -49,7 +63,7 @@ struct HeartParticle {
             return Pose(
                 position: CGPoint(x: origin.x + (landingX - origin.x) * progress, y: origin.y - g * rise * t + g * t * t / 2),
                 tilt: launchTilt * Double(1 - progress),
-                opacity: shelf == nil ? Double(min(1, (landing - t) / (landing - rise))) : LikeBurst.opacity(at: time)
+                opacity: shelf == nil ? Double(min(1, (landing - t) / (landing - rise))) : 1
             )
         }
 
@@ -57,14 +71,32 @@ struct HeartParticle {
             return Pose(position: CGPoint(x: landingX, y: origin.y), tilt: .zero, opacity: 0)
         }
 
-        // One hop straight up, then still
+        // Pressed into the line, one hop straight up, pressed in again lighter, then still
+        let contact = CGFloat(Self.contact)
         let hopSpeed = Self.restitution * g * fall
-        let hop = max(0, t - landing)
-        let lift = hop < 2 * hopSpeed / g ? hopSpeed * hop - g * hop * hop / 2 : 0
+        let hopDuration = 2 * hopSpeed / g
+        let since = t - landing
+        var lift: CGFloat = 0
+        var squash: CGFloat = 1
+        if since < contact {
+            squash = 1 - Self.squashDepth * sin(.pi * since / contact)
+        } else if since < contact + hopDuration {
+            let hop = since - contact
+            lift = hopSpeed * hop - g * hop * hop / 2
+        } else if since < 2 * contact + hopDuration {
+            squash = 1 - Self.squashDepth * Self.restitution * sin(.pi * (since - contact - hopDuration) / contact)
+        }
+
+        // Then it fades on its own clock, so the hearts go in the order they landed
+        let still = Double(landing + 2 * contact + hopDuration)
+        let fading = min(1, max(0, (time - still - Self.hold) / Self.fadeDuration))
+        let eased = CGFloat(fading * fading)
         return Pose(
             position: CGPoint(x: landingX, y: origin.y + rest - lift),
             tilt: .zero,
-            opacity: LikeBurst.opacity(at: time)
+            opacity: 1 - fading,
+            squash: squash,
+            scale: 1 - (1 - Self.fadedScale) * eased
         )
     }
 }
@@ -77,27 +109,23 @@ struct LikeBurst: Identifiable {
     let startDate: Date
     let particles: [HeartParticle]
 
-    /// The hearts rest on the shelf until this many seconds into the burst, then fade together
-    static let fadeStart: Double = 1.0
-    static let fadeDuration: Double = 0.3
-    static var duration: Double { fadeStart + fadeDuration }
+    /// Long enough for the last heart to land, hop, sit and fade where the divider sits furthest below the heart
+    /// that posts have (0.92 seconds with it 25pt below in the feed), so no heart is cut off
+    static let duration: Double = 1.0
 
-    static func opacity(at time: Double) -> Double {
-        min(1, max(0, (duration - time) / fadeDuration))
-    }
-
-    /// Seven hearts landing evenly from just left of the heart to past the comment button, the side the post's
-    /// actions and the divider extend to, each with a little random variation. Their arcs top out 10 to 16pt above
-    /// the heart's center, so even a full-size heart (its ink 4.15pt above its center) stays clear of the descenders
-    /// of the post's last line, which end 22pt above the heart's center.
+    /// Seven hearts alike, landing evenly 14pt apart from just left of the heart to past the comment button, the side
+    /// the post's actions and the divider extend to. Each arcs a point higher than the one before, from 10 to 16pt
+    /// above the heart's center, so they land, and fade, in order from left to right; each leaves leaning the way it
+    /// travels. Even the highest (its ink 4.15pt above its center) stays clear of the descenders of the post's last
+    /// line, which end 22pt above the heart's center.
     static func make(at startDate: Date = .now) -> LikeBurst {
         let count = 7
         let particles = (0..<count).map { index in
-            HeartParticle(
-                landingOffset: -6 + 84 * CGFloat(index) / CGFloat(count - 1) + .random(in: -3...3),
-                apexHeight: .random(in: 10...16),
-                scale: .random(in: 0.7...1.0),
-                launchTilt: .degrees(.random(in: -40...40))
+            let share = CGFloat(index) / CGFloat(count - 1)
+            return HeartParticle(
+                landingOffset: -6 + 84 * share,
+                apexHeight: 10 + 6 * share,
+                launchTilt: .degrees(-24 + 48 * share)
             )
         }
         return LikeBurst(startDate: startDate, particles: particles)
@@ -181,18 +209,22 @@ private struct LikeBurstCanvas: View {
                             guard time >= 0, time < LikeBurst.duration else { continue }
 
                             for particle in burst.particles {
+                                let inkBelowCenter = heart.size.height * Self.heartInkHeight / 2
                                 let pose = particle.pose(
                                     at: time,
                                     from: flight.origin,
                                     shelf: flight.shelf,
-                                    inkBelowCenter: heart.size.height * Self.heartInkHeight / 2,
+                                    inkBelowCenter: inkBelowCenter,
                                     halfWidth: heart.size.width / 2
                                 )
                                 var heartContext = context
                                 heartContext.opacity = pose.opacity
                                 heartContext.translateBy(x: pose.position.x, y: pose.position.y)
                                 heartContext.rotate(by: pose.tilt)
-                                heartContext.scaleBy(x: particle.scale, y: particle.scale)
+                                // Squashed and shrunk about the bottom of its ink, so a landed heart stays on the line
+                                heartContext.translateBy(x: 0, y: inkBelowCenter)
+                                heartContext.scaleBy(x: pose.scale / pose.squash.squareRoot(), y: pose.scale * pose.squash)
+                                heartContext.translateBy(x: 0, y: -inkBelowCenter)
                                 heartContext.draw(heart, at: .zero)
                             }
                         }
